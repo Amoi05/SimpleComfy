@@ -72,9 +72,14 @@ root.addEventListener('click', (e) => {
   - **`main`**（默认分支，给别人下载）：只放 `readme.md` + `manifest.json` + `dist/`，别人 clone 下来能直接当扩展用。
   - **`dev`**（完整源码）：src / 工程配置 / 根目录 `STATUS.md`、`AGENTS.md` 等全在这。
 - 改代码的流程：在 `dev` 上改 → 本地 `npm run build` 验证 → commit + push 到 `dev`。
-- 推 `dev` 后，GitHub Actions 会自动 build 并把 `dist/`(+`manifest.json`+`readme.md`) 同步到 `main`，无需手动搬产物。
-- `node_modules` / `docs` / `.clinerules` / `*.bak*` 已在 `.gitignore`，不上传。
+- 推 `dev` 后，GitHub Actions（`.github/workflows/sync-main.yml`）会自动 build 并把 `dist/`(+`manifest.json`+`readme.md`) 同步到 `main`，无需手动搬产物。
+  - 用 `peaceiris/actions-gh-pages` + `force_orphan`：每次把 `main` 重建为单个最新提交，历史不累积；所以 `main` 的提交信息是 `chore: sync dist from dev <sha>`，且 push 时是 forced update，属正常。
+  - Actions 跑完约二三十秒，之后 `git fetch` 才看得到 `main` 更新。
+- `node_modules` / `docs` / `.clinerules` / `.vscode` / `*.bak*` 已在 `.gitignore`，不上传。
 - 推送前需报备（见下方「危险操作先报备」）。
+- 网络：本机走 clash 代理，端口 `7897`。
+  - `git` 已全局配 `http.proxy`/`https.proxy = http://127.0.0.1:7897`。
+  - `gh` 不读 git 代理，靠用户级环境变量 `HTTPS_PROXY`/`HTTP_PROXY = http://127.0.0.1:7897`（新开终端才生效）。若 `push`/`gh` 连接超时，先查这个。
 
 ## 不越权
 - 用户说「给方案」就只给方案，别直接改。
