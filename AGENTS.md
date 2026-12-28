@@ -60,26 +60,24 @@ root.addEventListener('click', (e) => {
 
 ### 改代码
 - **绝不删除文件再重建**。要改就精准 edit。
-- 版本管理交给 git（见下方「版本管理 / 发布」），**不再用 `.bak_<原因>` 手动备份**。
 - 方向错了立即回退到能跑的最小版本（`git checkout` / `git restore`），不要在错误思路上叠补丁。
 - 改动后必查：`npx tsc --noEmit` 退出码、`npm run build` 输出、产物尾部是否正常结束。
-- 含中文的替换内容写成脚本文件执行，或用编辑器工具写。
-- 需要做长段修改时要分批次写入。
 
 ## 版本管理 / 发布
 - 仓库：`https://github.com/Amoi05/SimpleComfy`
 - 两个长期分支：
-  - **`main`**（默认分支，给别人下载）：只放 `readme.md` + `manifest.json` + `dist/`，别人 clone 下来能直接当扩展用。
-  - **`dev`**（完整源码）：src / 工程配置 / 根目录 `STATUS.md`、`AGENTS.md` 等全在这。
-- 改代码的流程：在 `dev` 上改 → 本地 `npm run build` 验证 → commit + push 到 `dev`。
-- 推 `dev` 后，GitHub Actions（`.github/workflows/sync-main.yml`）会自动 build 并把 `dist/`(+`manifest.json`+`readme.md`) 同步到 `main`，无需手动搬产物。
-  - 用 `peaceiris/actions-gh-pages` + `force_orphan`：每次把 `main` 重建为单个最新提交，历史不累积；所以 `main` 的提交信息是 `chore: sync dist from dev <sha>`，且 push 时是 forced update，属正常。
-  - Actions 跑完约二三十秒，之后 `git fetch` 才看得到 `main` 更新。
-- `node_modules` / `docs` / `.clinerules` / `.vscode` / `*.bak*` 已在 `.gitignore`，不上传。
-- 推送前需报备（见下方「危险操作先报备」）。
-- 网络：本机走 clash 代理，端口 `7897`。
-  - `git` 已全局配 `http.proxy`/`https.proxy = http://127.0.0.1:7897`。
-  - `gh` 不读 git 代理，靠用户级环境变量 `HTTPS_PROXY`/`HTTP_PROXY = http://127.0.0.1:7897`（新开终端才生效）。若 `push`/`gh` 连接超时，先查这个。
+  - **`main`**（下载分发用分支）：只放 `readme.md` + `manifest.json` + `dist/`
+  - **`dev`**（完整源码）。
+- 版本更新流程：`dev` 上修改 → 本地 `npm run build` 验证 → commit + push 到 `dev`。
+- 推 `dev` 后，GitHub Actions会自动 build 并同步到 `main`。
+  - Actions 跑完90s左右才看得到 `main` 更新。
+
+### 手动同步 GitHub
+- **把本地改动推上去**（日常最常用）：`git push origin dev`。推完 Actions 自动同步 main，等约 90s 即可。
+- **拉取远程最新**（换机器/多端时）：`git pull`（当前在 dev）。
+- **不想改代码、只想重跑一次同步 main**：GitHub 仓库页 → `Actions` → 左侧 `Sync dist to main` → 右上 `Run workflow` → 选 `dev` 分支执行。
+- **完全手动把 dist 挪到 main**（跳过 Actions，一般不用）：本地 `npm run build` 后把 `dist/` + `manifest.json` + `readme.md` 复制到 main 分支提交推送。
+- 手动操作前先 `git status` 看有无未提交改动；推送属危险操作，按上方约定先报备。
 
 ## 不越权
 - 用户说「给方案」就只给方案，别直接改。
