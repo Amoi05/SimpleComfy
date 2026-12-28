@@ -51,6 +51,23 @@ type ViewerEl = HTMLElement & {
 
 let viewer: ViewerEl | null = null;
 
+/** 跳图库钩子：由 gallery-ui 注入，避免 fullscreen-viewer ↔ gallery-ui 循环依赖。 */
+let jumpGalleryHook: ((user: string, char: string) => void) | null = null;
+
+/** 注入「筛选并切到图库」的回调（gallery-ui 模块加载时调用）。 */
+export function setJumpGalleryHook(fn: (user: string, char: string) => void): void {
+    jumpGalleryHook = fn;
+}
+
+/** 打开酒馆「背景」抽屉（设置面板嵌入其中）。已打开则不动。 */
+function openBackgroundsDrawer(): void {
+    const content = document.getElementById('Backgrounds');
+    if (content && !content.classList.contains('closedDrawer')) {
+        return;
+    }
+    (document.getElementById('backgrounds-drawer-toggle') as HTMLElement | null)?.click();
+}
+
 /** 把一个 blob 以指定文件名触发浏览器下载。 */
 function saveBlobAs(blob: Blob, filename: string): void {
     const url = URL.createObjectURL(blob);
@@ -143,6 +160,14 @@ const ICON_INFO = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" s
 const ICON_COPY = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>';
 /** 删除图标（x 号）。 */
 const ICON_DELETE = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>';
+/** 放大图标（圆圈 + 加号）。 */
+const ICON_ZOOM_IN = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/><path d="M11 8v6M8 11h6"/></svg>';
+/** 缩小图标（圆圈 + 减号）。 */
+const ICON_ZOOM_OUT = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/><path d="M8 11h6"/></svg>';
+/** 组合筛选图标（四叶草）。 */
+const ICON_CLOVER = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="4"/><circle cx="16" cy="8" r="4"/><circle cx="8" cy="16" r="4"/><circle cx="16" cy="16" r="4"/></svg>';
+/** 跳转图标（外链箭头）。 */
+const ICON_JUMP = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6"/><path d="M20 4 11 13"/><path d="M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4"/></svg>';
 
 /** 全屏删除确认框：确认返回 true（样式仿图库删除确认框）。 */
 function confirmDeleteDialog(): Promise<boolean> {
@@ -267,13 +292,14 @@ export function openFullscreenViewer(opts: FsOptions): void {
         <div class="scu-fs-zone scu-fs-zone-next" title="下一张">${ICON_NEXT}</div>
         <div class="scu-fs-counter"></div>
         <div class="scu-fs-toolbar">
+            <button class="scu-fs-tool scu-fs-zoom-out" title="缩小">${ICON_ZOOM_OUT}</button>
+            <button class="scu-fs-tool scu-fs-zoom-in" title="放大">${ICON_ZOOM_IN}</button>
             <button class="scu-fs-tool scu-fs-download" title="下载图片">${ICON_DOWNLOAD}</button>
             <button class="scu-fs-tool scu-fs-prompt-toggle" title="提示词详情">${ICON_INFO}</button>
             <button class="scu-fs-tool scu-fs-delete" title="删除图片">${ICON_DELETE}</button>
         </div>
         <div class="scu-fs-prompt">
-            <button class="scu-fs-prompt-copy" title="复制提示词">${ICON_COPY}<span>复制</span></button>
-            <div class="scu-fs-prompt-text"></div>
+            <div class="scu-fs-meta"></div>
         </div>
     `;
     document.body.appendChild(root);
@@ -282,7 +308,7 @@ export function openFullscreenViewer(opts: FsOptions): void {
     const imgEl = root.querySelector('.scu-fs-img') as HTMLImageElement;
     const counterEl = root.querySelector('.scu-fs-counter') as HTMLElement;
     const promptEl = root.querySelector('.scu-fs-prompt') as HTMLElement;
-    const promptTextEl = root.querySelector('.scu-fs-prompt-text') as HTMLElement;
+    const promptTextEl = root.querySelector('.scu-fs-meta') as HTMLElement;
     root.dataset.scuFsMulti = items.length > 1 ? '1' : '0';
 
     /* ---------- 缩放 / 平移 ---------- */
@@ -370,6 +396,18 @@ export function openFullscreenViewer(opts: FsOptions): void {
         void doDownload();
     });
 
+    /* ---------- 放大 / 缩小按钮（视口中心为锚点） ---------- */
+    const zoomInEl = root.querySelector('.scu-fs-zoom-in') as HTMLButtonElement;
+    const zoomOutEl = root.querySelector('.scu-fs-zoom-out') as HTMLButtonElement;
+    zoomInEl?.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        zoomAt(window.innerWidth / 2, window.innerHeight / 2, scale * 1.2);
+    });
+    zoomOutEl?.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        zoomAt(window.innerWidth / 2, window.innerHeight / 2, scale / 1.2);
+    });
+
     /* ---------- 删除 ---------- */
     const deleteEl = root.querySelector('.scu-fs-delete') as HTMLButtonElement;
     const doDelete = async (): Promise<void> => {
@@ -420,31 +458,163 @@ export function openFullscreenViewer(opts: FsOptions): void {
 
     const promptOpen = (): boolean => promptEl.classList.contains('scu-fs-prompt-open');
 
-    /** 把 md 参数拼成一段可读文本（模型/采样器/种子/lora/正负提示词/正文正面提示词）。 */
-    const formatMetaText = (meta: ReturnType<typeof parseMdMeta>): string => {
-        const rows: [string, string][] = [];
+    /** 自绘「已复制」轻提示：系统 toastr 会被全屏覆盖层压住，只能自己画。 */
+    let copyToastEl: HTMLDivElement | null = null;
+    let copyToastTimer = 0;
+    const showCopyToast = (): void => {
+        if (!copyToastEl) {
+            copyToastEl = document.createElement('div');
+            copyToastEl.className = 'scu-fs-toast';
+            copyToastEl.textContent = '已复制到剪贴板';
+            root.appendChild(copyToastEl);
+        }
+        copyToastEl.classList.add('scu-fs-toast-show');
+        window.clearTimeout(copyToastTimer);
+        copyToastTimer = window.setTimeout(() => {
+            copyToastEl?.classList.remove('scu-fs-toast-show');
+        }, 1400);
+    };
+
+    /** 生成时间格式化：yy-mm-dd hh:mm（本地时区）。 */
+    const formatStamp = (stamp: number): string => {
+        const d = new Date(stamp);
+        const pad = (n: number) => String(n).padStart(2, '0');
+        return `${pad(d.getFullYear() % 100)}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    };
+
+    /** 转义 HTML（md 内容来自工作流/用户，避免注入）。 */
+    const escHtml = (s: string): string =>
+        s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+    /** 把 lora 摘要拆成「名字 + 值」条目（原始格式：`名字(值1, 值2); ...`）。 */
+    const splitLoras = (lora: string): { name: string; vals: string; raw: string }[] => {
+        return lora
+            .split(';')
+            .map((s) => s.trim())
+            .filter(Boolean)
+            .map((entry) => {
+                const m = /^(.*?)\(([^)]*)\)$/.exec(entry);
+                if (!m) {
+                    return { name: entry, vals: '', raw: entry };
+                }
+                const name = m[1].trim();
+                const vals = m[2]
+                    .split(',')
+                    .map((s) => s.trim())
+                    .filter(Boolean)
+                    .join(', ');
+                return { name, vals, raw: `${name} (${vals})` };
+            });
+    };
+
+    /** 当前图的 md 解析结果（点 user/char 跳图库时取用）。 */
+    let currentMeta: ReturnType<typeof parseMdMeta> | null = null;
+
+    /** 结构化渲染提示词详情（标签点击复制/跳图库）。 */
+    const renderMeta = (meta: ReturnType<typeof parseMdMeta>, fallbackPrompt: string): void => {
+        currentMeta = meta;
+        const it = items[idx];
+        const stamp = it?.stamp ?? 0;
+        // ---- 头部行：user名[跳转] char名[跳转] [四叶草] + 生成时间（靠右），不分栏 ----
+        const headParts: string[] = [];
+        if (meta.user) {
+            headParts.push(
+                `<button class="scu-fs-jump-text" data-scu-fs-jump="user" title="图库筛选该用户">` +
+                    `<span>${escHtml(meta.user)}</span>${ICON_JUMP}</button>`,
+            );
+        }
+        if (meta.char) {
+            headParts.push(
+                `<button class="scu-fs-jump-text" data-scu-fs-jump="char" title="图库筛选该角色">` +
+                    `<span>${escHtml(meta.char)}</span>${ICON_JUMP}</button>`,
+            );
+        }
+        if (meta.user || meta.char) {
+            headParts.push(`<button class="scu-fs-clover-btn" data-scu-fs-jump="combo" title="user×char 组合筛选">${ICON_CLOVER}</button>`);
+        }
+        let html =
+            `<div class="scu-fs-meta-row scu-fs-meta-head">` +
+                `<span class="scu-fs-meta-headtags">${headParts.join('')}</span>` +
+                (stamp ? `<span class="scu-fs-meta-time">${formatStamp(stamp)}</span>` : '') +
+            `</div>` +
+            `<div class="scu-fs-meta-sep"></div>`;
+
+        // ---- 主体：左栏（模型/采样器/seed + LoRA + 正面模板 + 负面） / 右栏（正面提示词） ----
+        const leftParts: string[] = [];
+        const rightParts: string[] = [];
+
+        // 参数标签行：外层胶囊（老样式），内层「model」白底小标牌；点复制值
+        const paramTags: string[] = [];
+        const addParam = (label: string, val: string): void => {
+            paramTags.push(
+                `<button class="scu-fs-tag" data-scu-fs-copy="${escHtml(val)}" title="点击复制">` +
+                    `<span class="scu-fs-tag-key">${escHtml(label)}</span>` +
+                    `<span class="scu-fs-tag-val">${escHtml(val)}</span></button>`,
+            );
+        };
         if (meta.model) {
-            rows.push(['模型', meta.model]);
+            addParam('model', meta.model);
         }
         if (meta.sampler) {
-            rows.push(['采样器', meta.sampler]);
+            addParam('sampler', meta.sampler);
         }
         if (meta.seed !== undefined && meta.seed !== '') {
-            rows.push(['种子', String(meta.seed)]);
+            addParam('seed', String(meta.seed));
         }
+        if (paramTags.length) {
+            leftParts.push(`<div class="scu-fs-meta-row">${paramTags.join('')}</div>`);
+        }
+
+        // LoRA 单独一段：标题 + 复制整段（每行 `名字(值1, 值2);`），标签 `名字(值1, 值2)` 另起一行
         if (meta.lora) {
-            rows.push(['LoRA', meta.lora]);
+            const loras = splitLoras(meta.lora);
+            const loraAllText = loras.map((l) => `${l.raw};`).join('\n');
+            const loraTags = loras
+                .map((l) => `<button class="scu-fs-tag" data-scu-fs-copy="${escHtml(l.raw)}" title="点击复制">${escHtml(l.raw)}</button>`)
+                .join('');
+            leftParts.push(
+                `<div class="scu-fs-meta-block scu-fs-meta-lora">` +
+                    `<div class="scu-fs-meta-block-head">` +
+                        `<span class="scu-fs-meta-label-bold">LoRA</span>` +
+                        `<button class="scu-fs-copy-icon" data-scu-fs-copy="${escHtml(loraAllText)}" title="复制全部 LoRA">${ICON_COPY}</button>` +
+                    `</div>` +
+                    `<div class="scu-fs-meta-row">${loraTags}</div>` +
+                `</div>`,
+            );
         }
+
+        // 正/负提示词块：文字加粗 + 复制图标按钮
+        const textBlock = (label: string, value: string): string =>
+            `<div class="scu-fs-meta-block">` +
+                `<div class="scu-fs-meta-block-head">` +
+                    `<span class="scu-fs-meta-label-bold">${label}</span>` +
+                    `<button class="scu-fs-copy-icon" data-scu-fs-copy="${escHtml(value)}" title="复制">${ICON_COPY}</button>` +
+                `</div>` +
+                `<div class="scu-fs-meta-block-body">${escHtml(value)}</div>` +
+            `</div>`;
+
         if (meta.positive) {
-            rows.push(['正面提示词模板', meta.positive]);
-        }
-        if (meta.prompt) {
-            rows.push(['正文正面提示词', meta.prompt]);
+            leftParts.push(textBlock('正面提示词模板', meta.positive));
         }
         if (meta.negative) {
-            rows.push(['负面提示词', meta.negative]);
+            leftParts.push(textBlock('负面提示词', meta.negative));
         }
-        return rows.map(([k, v]) => `${k}：\n${v}`).join('\n\n');
+        const mainPrompt = meta.prompt || fallbackPrompt;
+        if (mainPrompt) {
+            rightParts.push(textBlock('正面提示词', mainPrompt));
+        }
+
+        // 内容全空 → 空提示
+        if (!leftParts.length && !rightParts.length) {
+            promptTextEl.innerHTML = '<div class="scu-fs-meta-empty">⚠️这张图没有记录提示词</div>';
+            return;
+        }
+        html +=
+            `<div class="scu-fs-meta-cols">` +
+                `<div class="scu-fs-meta-col scu-fs-meta-col-left">${leftParts.join('')}</div>` +
+                `<div class="scu-fs-meta-col scu-fs-meta-col-right">${rightParts.join('')}</div>` +
+            `</div>`;
+        promptTextEl.innerHTML = html;
     };
 
     const loadPrompt = (): void => {
@@ -455,15 +625,16 @@ export function openFullscreenViewer(opts: FsOptions): void {
         const stamp = it.stamp;
         promptTextEl.textContent = '读取中…';
         void (async () => {
-            let text = '';
+            let meta: ReturnType<typeof parseMdMeta> | null = null;
+            let fallbackPrompt = '';
             try {
                 const md = await loadMetaMd(stamp);
                 if (md) {
-                    text = formatMetaText(parseMdMeta(md));
+                    meta = parseMdMeta(md);
                 }
                 // md 缺失时退回外部传入的 prompt（正文词 / 图库词）
-                if (!text && it.prompt) {
-                    text = typeof it.prompt === 'string' ? it.prompt : await it.prompt();
+                if (!meta && it.prompt) {
+                    fallbackPrompt = typeof it.prompt === 'string' ? it.prompt : await it.prompt();
                 }
             } catch (err) {
                 console.warn('[scu] 读取提示词失败:', err);
@@ -471,7 +642,11 @@ export function openFullscreenViewer(opts: FsOptions): void {
             if (viewer !== root) {
                 return;
             }
-            promptTextEl.textContent = text || '（这张图没有记录提示词）';
+            if (meta) {
+                renderMeta(meta, fallbackPrompt);
+            } else {
+                promptTextEl.textContent = fallbackPrompt || '（这张图没有记录提示词）';
+            }
         })();
     };
 
@@ -495,27 +670,52 @@ export function openFullscreenViewer(opts: FsOptions): void {
         togglePrompt();
     });
 
-    // 提示词遮罩右上角「复制」：复制当前显示的提示词全文，不收起遮罩
-    const promptCopyEl = root.querySelector('.scu-fs-prompt-copy') as HTMLButtonElement;
-    promptCopyEl?.addEventListener('click', (ev) => {
-        ev.stopPropagation();
-        const text = promptTextEl.textContent ?? '';
-        void copyText(text).then((ok) => {
-            if (!ok) {
-                return;
+    // 提示词详情内的点击委托：标签复制 / user·char 跳图库
+    promptEl.addEventListener('click', (ev) => {
+        const t = ev.target as HTMLElement;
+        const copyBtn = t.closest<HTMLElement>('[data-scu-fs-copy]');
+        if (copyBtn) {
+            ev.stopPropagation();
+            const val = copyBtn.dataset.scuFsCopy ?? '';
+            void copyText(val).then((ok) => {
+                if (!ok) {
+                    return;
+                }
+                // 系统 toastr 会被全屏覆盖层压住，这里自绘一个
+                showCopyToast();
+            });
+            return;
+        }
+        const jumpBtn = t.closest<HTMLElement>('[data-scu-fs-jump]');
+        if (jumpBtn) {
+            ev.stopPropagation();
+            const kind = jumpBtn.dataset.scuFsJump;
+            const u = currentMeta?.user ?? '';
+            const c = currentMeta?.char ?? '';
+            let fu = '';
+            let fc = '';
+            if (kind === 'user') {
+                fu = u;
+            } else if (kind === 'char') {
+                fc = c;
+            } else {
+                fu = u;
+                fc = c;
             }
-            // 给个短暂反馈：图标旁短暂显示「已复制」
-            const label = promptCopyEl.querySelector('span');
-            if (label) {
-                const old = label.textContent;
-                label.textContent = '已复制';
-                promptCopyEl.classList.add('scu-fs-prompt-copied');
-                window.setTimeout(() => {
-                    label.textContent = old ?? '复制';
-                    promptCopyEl.classList.remove('scu-fs-prompt-copied');
-                }, 1200);
-            }
-        });
+            closeFullscreenViewer();
+            openBackgroundsDrawer();
+            jumpGalleryHook?.(fu, fc);
+            return;
+        }
+        if (t.closest('.scu-fs-meta-block-body')) {
+            // 点正文选中文本，不收起
+            return;
+        }
+        if (t.closest('.scu-fs-meta')) {
+            // 点详情空白：不收起
+            ev.stopPropagation();
+            return;
+        }
     });
 
     /** 渲染指定下标；图片缺失就顺延到下一张（全缺就关掉）。 */
@@ -662,6 +862,12 @@ export function openFullscreenViewer(opts: FsOptions): void {
     let pinchStartTy = 0;
     let pinchMidX = 0;
     let pinchMidY = 0;
+    // 单指水平滑动切图（仅 scale ≤ 1 时）：记起点与位移
+    let swipeStartX = 0;
+    let swipeStartY = 0;
+    let swipeDX = 0;
+    let swipeDY = 0;
+    let swipeActive = false;
     root.addEventListener(
         'touchstart',
         (ev) => {
@@ -674,6 +880,14 @@ export function openFullscreenViewer(opts: FsOptions): void {
                 pinchStartTy = ty;
                 pinchMidX = (a.clientX + b.clientX) / 2;
                 pinchMidY = (a.clientY + b.clientY) / 2;
+                swipeActive = false;
+            } else if (ev.touches.length === 1 && scale <= 1.01) {
+                const t = ev.touches[0];
+                swipeStartX = t.clientX;
+                swipeStartY = t.clientY;
+                swipeDX = 0;
+                swipeDY = 0;
+                swipeActive = true;
             }
         },
         { passive: true },
@@ -703,12 +917,30 @@ export function openFullscreenViewer(opts: FsOptions): void {
                 }
                 clampPan();
                 applyTransform(false);
+            } else if (swipeActive && ev.touches.length === 1) {
+                const t = ev.touches[0];
+                swipeDX = t.clientX - swipeStartX;
+                swipeDY = t.clientY - swipeStartY;
             }
         },
         { passive: false },
     );
     root.addEventListener('touchend', () => {
         pinchStartDist = 0;
+        if (swipeActive) {
+            swipeActive = false;
+            // 水平位移明显大于垂直位移，且超过阈值 → 切图（左滑下一张 / 右滑上一张）
+            const TH = 50;
+            if (Math.abs(swipeDX) > TH && Math.abs(swipeDX) > Math.abs(swipeDY) * 1.2) {
+                // 防止松手时的 click 被当成点图片退出：把 movedDist 抬高
+                movedDist = Math.max(movedDist, Math.abs(swipeDX));
+                if (swipeDX < 0) {
+                    step(1);
+                } else {
+                    step(-1);
+                }
+            }
+        }
     });
 
     // 移动端「点空白处合抽屉」也会挂在 touchstart/pointerdown 上，得拦住不让它冒泡到 document。
@@ -734,12 +966,8 @@ export function openFullscreenViewer(opts: FsOptions): void {
     root.addEventListener('click', (ev) => {
         const target = ev.target as HTMLElement;
         if (target.closest('.scu-fs-prompt')) {
-            if (target.closest('.scu-fs-prompt-text')) {
-                // 点文字：方便选中复制，不收起
-                return;
-            }
-            if (target.closest('.scu-fs-prompt-copy')) {
-                // 复制按钮自己处理，不收起遮罩
+            if (target.closest('.scu-fs-meta')) {
+                // 详情内部（标签复制 / 跳图库 / 选文本）已在自身委托里处理，不收起
                 return;
             }
             if (promptOpen()) {

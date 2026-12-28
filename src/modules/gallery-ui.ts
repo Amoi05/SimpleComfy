@@ -9,7 +9,7 @@
 
 import { resyncSlots } from './chat-render';
 import { getSettings, saveSettings } from './config';
-import { openFullscreenViewer } from './fullscreen-viewer';
+import { openFullscreenViewer, setJumpGalleryHook } from './fullscreen-viewer';
 import { rebuildIndex } from './rebuild-index';
 import {
     deletePngBackups,
@@ -94,6 +94,9 @@ export function jumpToGallery(user: string, char: string, date = ''): void {
     currentPage = 0;
     switchToGalleryHook?.();
 }
+
+// 全屏看图里点 user/char 标签跳图库：由本模块注入筛选+切页，避免模块循环依赖
+setJumpGalleryHook((user, char) => jumpToGallery(user, char));
 
 
 /** 缩略图 objectURL 缓存：时间戳 → url。同一张缩略图不重复 createObjectURL。 */

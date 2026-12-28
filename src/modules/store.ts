@@ -656,6 +656,10 @@ export interface MdMeta {
     negative?: string;
     /** 正文里的正面提示词（实际用于生成的那段）。 */
     prompt?: string;
+    /** 生成时的用户名。 */
+    user?: string;
+    /** 生成时的角色名。 */
+    char?: string;
 }
 
 /**
@@ -716,6 +720,10 @@ export function parseMdMeta(md: string): MdMeta {
             out.positive = value;
         } else if (/negative/i.test(key)) {
             out.negative = value;
+        } else if (/^user$/i.test(key)) {
+            out.user = value;
+        } else if (/^char$/i.test(key)) {
+            out.char = value;
         }
         // 处理 Sampler 的列表项（- xxx / - yyy）
         if (/^sampler$/i.test(key) && !value) {

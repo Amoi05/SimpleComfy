@@ -243,11 +243,13 @@ simplecomfy/
   - **点图片本身 → 切换底部提示词遮罩**：点一下挂住显示，**再点一下才收起**（不再随鼠标移动自动收起）；不再用底部热区。
   - 键盘 ↑/↓ 也可切换提示词。
   - 提示词内容不止正面词：`parseMdMeta(md)` 解析 frontmatter，显示 模型 / 采样器 / 种子 / LoRA / 正面提示词模板 / 正文正面提示词 / 负面提示词。
+  - **提示词详情为结构化 DOM（不是纯文本）**：首行 = user / char 标签 + 生成时间（yy-mm-dd hh:mm，靠右）→ 分隔线 → 模型/采样器/seed 标签一行 → LoRA 单独一行标签 → 正面提示词模板 / 正面提示词 / 负面提示词三块（标签加粗 + 复制图标）。参数/seed/LoRA 标签点击复制其值（不带前缀），三块各有复制按钮。
+  - **user / char 标签点击跳图库**：点 user 只筛 user、点 char 只筛 char、旁边的组合图标按钮筛 user×char。流程：关全屏 → 打开背景抽屉（`#backgrounds-drawer-toggle.click()`）→ `jumpToGallery(u, c)`。跨模块走 `setJumpGalleryHook`（gallery-ui 模块加载时注入），避免与 gallery-ui 循环依赖。
   - **提示词遮罩上的滚轮走原生滚动，不缩放**：`wheel` 监听里 `ev.target.closest('.scu-fs-prompt')` 命中就直接 return（不 preventDefault），否则才缩放。
   - **提示词遮罩 z-index 必须高于左右换图热区**（遮罩 4 > 热区 2）：否则想在遮罩上选词 / 点复制，点击会被换图热区抢走，一点就换图。
-  - 遮罩右上角有「复制」按钮（`copyText`，成功短暂显示「已复制」），点它不收起遮罩。
   - 点其他任意位置（含图片四周留白）、Esc、右上角 × → 退出。
   - **图片四周留白也算「其他位置」**，所以 `.scu-fs-img` 只占 90vw/88vh，不铺满。
+  - **鼠标悬停指针**：未放大时 `cursor: default`（不显示放大镜）；放大后可拖拽时变 `grab`。
 - 先试 `requestFullscreen()`；在 TT 的 iframe 里实测被拒（`fullscreenElement` 仍为 null），退回窗口内 `position:fixed` 黑底覆盖层（z-index 2000020）。`fullscreenchange` 只监听「系统退出全屏」，不会误关覆盖层。
 - 正文打开：先复制一张 `img` 贴到 body 上做放大过渡（`.scu-fs-ghost`），浮层立即挂上；关闭时缩回去（`fromRect`）。
   - **版本列表懒加载**：打开时只收集 stamp + 懒读回调（同图库），不再串行读所有版本原图，否则多版本时打开前会有明显卡顿。
@@ -264,6 +266,8 @@ simplecomfy/
 - **缩放 / 平移**：`transform: translate(tx,ty) scale(s)` 驱动，初始 contain 居中。
   - 滚轮（锚点缩放，非 passive 才能 preventDefault，1~8 倍）；双指拉伸；双击 1↔2.5 倍。
   - 缩放 > 1 时可拖拽平移（`clampPan` 夹边界，不外露过多）。
+  - 底部工具栏有放大/缩小按钮（视口中心为锚点，×1.2 / ÷1.2）。
+  - **手机滑动切图**：仅 scale ≤ 1 时，单指水平滑动超过 50px 且水平位移 > 垂直位移×1.2 → 切换（左滑下一张 / 右滑上一张）；放大后维持单指平移 + 双指缩放。
   - 换图 / 缩回 1 倍时重置；`movedDist > 4` 判定拖拽，拖拽松手不误切提示词、不误退出。
 - **点击拦截（不误关设置抽屉）**：酒馆「点空白处合上抽屉」挂在 `mousedown` 上。
   - 全屏查看器与参数面板各自在 **capture 阶段** 对 `mousedown` `stopPropagation`，阻止冒泡到 document。

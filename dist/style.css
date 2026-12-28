@@ -2739,7 +2739,7 @@
     max-width: 94vw;
     max-height: 94vh;
     object-fit: contain;
-    cursor: zoom-in;
+    cursor: default;
     -webkit-user-drag: none;
     transform-origin: center center;
     will-change: transform;
@@ -2884,47 +2884,218 @@
     user-select: text;
 }
 
-/* 提示词遮罩右上角的「复制」按钮：半透明胶囊，复制成功短暂变绿 */
-.scu-fs-prompt-copy {
-    position: sticky;
-    top: 0;
-    float: right;
-    z-index: 1;
+/* 提示词详情（结构化）：标签 / 行 / 分隔线 / 加粗标签 / 复制图标 */
+.scu-fs-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    cursor: default;
+}
+
+.scu-fs-meta-empty {
+    color: rgba(255, 255, 255, 0.7);
+    cursor: text;
+}
+
+.scu-fs-meta-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+
+.scu-fs-meta-head {
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+}
+
+.scu-fs-meta-headtags {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+
+.scu-fs-meta-time {
+    color: rgba(255, 255, 255, 0.65);
+    font-size: 12px;
+    white-space: nowrap;
+    flex: 0 0 auto;
+}
+
+.scu-fs-meta-sep {
+    height: 1px;
+    background: rgba(255, 255, 255, 0.22);
+}
+
+/* 参数 / LoRA 标签：胶囊形，点击复制 */
+.scu-fs-tag {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 8px;
+    border: none;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.14);
+    color: #fff;
+    font-size: 12px;
+    line-height: 1.5;
+    font-family: inherit;
+    cursor: pointer;
+    word-break: break-all;
+    text-align: left;
+    transition: background 0.15s;
+}
+
+.scu-fs-tag:hover {
+    background: rgba(255, 255, 255, 0.26);
+}
+
+/* 参数标签内部：key（model/sampler/seed）白底黑字小标牌，value 保持白字 */
+.scu-fs-tag-key {
+    display: inline-block;
+    margin-right: 5px;
+    padding: 0 5px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.92);
+    color: #111;
+    font-size: 9px;
+    line-height: 1.45;
+    font-weight: 600;
+}
+
+/* user / char 跳图库：纯文本 + 跳转图标（不是标签样式） */
+.scu-fs-jump-text {
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    margin: -4px -6px 6px 10px;
-    padding: 4px 10px;
+    padding: 0;
     border: none;
-    border-radius: 14px;
-    background: rgba(255, 255, 255, 0.16);
-    color: rgba(255, 255, 255, 0.9);
-    font-size: 12px;
-    line-height: 1.4;
+    background: none;
+    color: #fff;
+    font-size: 13px;
+    font-family: inherit;
     cursor: pointer;
-    transition: background 0.15s, color 0.15s;
+    transition: color 0.15s;
 }
 
-.scu-fs-prompt-copy:hover {
+.scu-fs-jump-text:hover {
+    color: rgba(150, 190, 255, 0.95);
+}
+
+.scu-fs-jump-text svg {
+    opacity: 0.75;
+    flex: 0 0 auto;
+}
+
+/* 组合筛选小图标按钮（四叶草，user×char） */
+.scu-fs-clover-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.14);
+    color: rgba(255, 255, 255, 0.85);
+    cursor: pointer;
+    transition: background 0.15s;
+}
+
+.scu-fs-clover-btn:hover {
     background: rgba(255, 255, 255, 0.3);
-    color: #fff;
 }
 
-.scu-fs-prompt-copy.scu-fs-prompt-copied {
-    background: rgba(80, 200, 120, 0.5);
+.scu-fs-meta-label-bold {
+    font-weight: 700;
     color: #fff;
+    flex: 0 0 auto;
+}
+
+/* LoRA 段：标题单独一行，标签另起一行 */
+.scu-fs-meta-lora {
+    align-items: flex-start;
+}
+
+/* 主体两栏（电脑）/ 单栏（窄屏）：左 = 参数+模板+负面，右 = 正面提示词 */
+.scu-fs-meta-cols {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 12px;
+}
+
+.scu-fs-meta-col {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+}
+
+@media (min-width: 760px) {
+    .scu-fs-meta-cols {
+        grid-template-columns: 1fr 1fr;
+    }
+}
+
+/* 正/负提示词块：标题行（加粗 + 复制图标）+ 正文 */
+.scu-fs-meta-block {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.scu-fs-meta-block-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.scu-fs-copy-icon {
+    display: inline-flex;
+    align-items: center;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: rgba(255, 255, 255, 0.9);
+    cursor: pointer;
+    transition: background 0.15s;
+}
+
+.scu-fs-meta-block-body {
+    white-space: pre-wrap;
+    word-break: break-word;
+    cursor: text;
+}
+
+/* 全屏看图内自绘「已复制」轻提示（系统 toastr 会被全屏覆盖层压住） */
+.scu-fs-toast {
+    position: fixed;
+    left: 50%;
+    bottom: 64px;
+    transform: translate(-50%, 8px);
+    z-index: 2000060;
+    padding: 6px 16px;
+    border-radius: 16px;
+    background: rgba(30, 30, 30, 0.92);
+    color: #fff;
+    font-size: 13px;
+    line-height: 1.5;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.18s, transform 0.18s;
+}
+
+.scu-fs-toast.scu-fs-toast-show {
+    opacity: 1;
+    transform: translate(-50%, 0);
 }
 
 .scu-fs-prompt.scu-fs-prompt-open {
     opacity: 1;
     transform: none;
     pointer-events: auto;
-}
-
-.scu-fs-prompt-text {
-    white-space: pre-wrap;
-    word-break: break-word;
-    cursor: text;
 }
 
 /* 从正文槽位放大到全屏时的过渡残影 */

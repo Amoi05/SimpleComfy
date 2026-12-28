@@ -17,7 +17,7 @@ docs/
 └── PLAN.md                        # 待实现的计划方向，修改细节时不读
 
 根目录：
-- `STATUS.md`                       # 仓库已完成的功能 + 已落地约定 + 技术结论，功能更新时写入（进版本管理）
+- `STATUS.md`                       # 仓库已完成的功能 + 已落地约定 + 技术结论，功能更新时写入
 
 > 注：`docs/` 整个目录在 `.gitignore` 里，只存本地不上传；`STATUS.md` 在根目录会随仓库走版本。
 
@@ -72,10 +72,6 @@ root.addEventListener('click', (e) => {
 - 推 `dev` 后，GitHub Actions会自动 build 并同步到 `main`。
   - Actions 跑完90s左右才看得到 `main` 更新。
 
-### 手动同步 GitHub
-- **推送本地更新**：`git push origin dev`。推完 Actions 自动同步 main，等约 90s 即可。
-- **拉取远程更新**：`git pull`（当前在 dev）。
-
 ## 不越权
 - 用户说「给方案」就只给方案，别直接改。
 - 用户说「加诊断日志」就只加日志，别顺手重写逻辑。
@@ -84,7 +80,8 @@ root.addEventListener('click', (e) => {
 删除、覆盖文件，向 GitHub 推送，这些先说明影响再执行。
 
 ## 版本号
-改版本号时同步：`manifest.version`、`PLUGIN_VERSION`、UI 底部展示。
+- 推送GitHub时有功能更新则更新版本号
+- 改版本号时同步：`manifest.version`、`PLUGIN_VERSION`
 
 ## 存储
 st存储：全局存setting，聊天内容存聊天文件里
