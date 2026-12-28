@@ -8,7 +8,7 @@
  */
 
 import { resyncSlots } from './chat-render';
-import { getSettings } from './config';
+import { getSettings, saveSettings } from './config';
 import { openFullscreenViewer } from './fullscreen-viewer';
 import { rebuildIndex } from './rebuild-index';
 import {
@@ -225,9 +225,10 @@ async function openImageDir(): Promise<void> {
 /** 每页张数的 localStorage key（跨刷新保留）。 */
 const PAGESIZE_LS_KEY = 'scu-gallery-pagesize';
 
-/** 缩略图尺寸 / 网格间距的 localStorage key。 */
+/** 缩略图尺寸 / 网格间距 / 圆角尺寸的 localStorage key。 */
 const THUMBSIZE_LS_KEY = 'scu-gallery-thumbsize';
 const GRIDGAP_LS_KEY = 'scu-gallery-gridgap';
+const RADIUS_LS_KEY = 'scu-gallery-radius';
 
 /** 读整型 localStorage 配置，非法或缺失返回默认值。 */
 function readNum(key: string, def: number, min: number): number {
@@ -259,9 +260,13 @@ function readPageSize(): number {
 /** 当前每页张数（两个入口共用）。 */
 let pageSize = readPageSize();
 
-/** 缩略图格子最大边长（px）与网格间距（px），都跨刷新保留。 */
+/** 缩略图格子最大边长（px）、网格间距（px）、圆角（px），都跨刷新保留。 */
 let thumbSize = readNum(THUMBSIZE_LS_KEY, 160, 60);
 let gridGap = readNum(GRIDGAP_LS_KEY, 8, 0);
+let thumbRadius = readNum(RADIUS_LS_KEY, 6, 0);
+
+/** 「更多」里的「外观」子面板是否展开（纯 UI 状态，不持久化）。 */
+let appearanceOpen = false;
 
 /** 「更多」手风琴是否展开（纯 UI 状态，不持久化）。 */
 let moreOpen = false;
@@ -545,6 +550,11 @@ function openViewer(index: number): void {
                 return (md ? parseMdPrompt(md) : null) ?? '';
             },
         })),
+        onDelete: async (stamp, ext) => {
+            await removeImageRecord(stamp, ext);
+            refreshCurrentGrid();
+            void resyncSlots();
+        },
     });
 }
 
@@ -685,6 +695,10 @@ async function renderCurrentPage(container: HTMLElement): Promise<void> {
     const cells: string[] = [];
     // 命中缓存的缩略图直接把 <img> 拼进 HTML，一次 replaceChildren 原子替换 → 翻页零间隙，不闪白。
     // 未命中的先留空占位，再异步补图。
+    const delBtn = (idx: number): string =>
+        getSettings().showDeleteBtn
+            ? `<button class="scu-gallery-del" data-scu-action="gallery-delete" data-scu-gallery-idx="${idx}" title="删除这张图">${CLOSE_ICON}</button>`
+            : '';
     const pending: { idx: number; it: GalleryItem }[] = [];
     pageItems.forEach((it, i) => {
         const idx = start + i;
@@ -694,7 +708,7 @@ async function renderCurrentPage(container: HTMLElement): Promise<void> {
             <div class="scu-gallery-cell" data-scu-gallery-idx="${idx}">
                 <div class="scu-gallery-thumb" data-scu-role="thumb">
                     <img class="scu-gallery-img" src="${cached}" alt="" data-scu-gallery-img="${idx}">
-                    <button class="scu-gallery-del" data-scu-action="gallery-delete" data-scu-gallery-idx="${idx}" title="删除这张图">${CLOSE_ICON}</button>
+                    ${delBtn(idx)}
                 </div>
             </div>
         `);
@@ -704,7 +718,7 @@ async function renderCurrentPage(container: HTMLElement): Promise<void> {
         cells.push(`
             <div class="scu-gallery-cell" data-scu-gallery-idx="${idx}">
                 <div class="scu-gallery-thumb" data-scu-role="thumb">
-                    <button class="scu-gallery-del" data-scu-action="gallery-delete" data-scu-gallery-idx="${idx}" title="删除这张图">${CLOSE_ICON}</button>
+                    ${delBtn(idx)}
                 </div>
             </div>
         `);
@@ -792,6 +806,9 @@ function updatePagerUi(scope: ParentNode): void {
     });
     scope.querySelectorAll<HTMLInputElement>('[data-scu-role="gallery-gridgap"]').forEach((el) => {
         el.value = String(gridGap);
+    });
+    scope.querySelectorAll<HTMLInputElement>('[data-scu-role="gallery-radius"]').forEach((el) => {
+        el.value = String(thumbRadius);
     });
 }
 
@@ -908,11 +925,47 @@ function bindGalleryActions(
                 panel.style.display = moreOpen ? '' : 'none';
             }
             btn.classList.toggle('scu-open', moreOpen);
+            return;
+        }
+        if (action === 'gallery-appearance-toggle') {
+            ev.stopPropagation();
+            appearanceOpen = !appearanceOpen;
+            const row = root.querySelector('.scu-gallery-appearance') as HTMLElement | null;
+            const btn = el as HTMLElement;
+            if (row) {
+                row.style.display = appearanceOpen ? '' : 'none';
+            }
+            btn.classList.toggle('scu-open', appearanceOpen);
         }
     }, true);
 
     root.addEventListener('change', (ev) => {
         const el = ev.target as HTMLElement;
+        if (el.dataset.scuSetting === 'showDeleteBtn' && el instanceof HTMLInputElement) {
+            ev.stopPropagation();
+            const s = getSettings();
+            s.showDeleteBtn = el.checked;
+            saveSettings(s);
+            refreshPage();
+            return;
+        }
+        if (el.dataset.scuSetting === 'downloadMetaMd' && el instanceof HTMLInputElement) {
+            ev.stopPropagation();
+            const s = getSettings();
+            s.downloadMetaMd = el.checked;
+            saveSettings(s);
+            return;
+        }
+        if (el.dataset.scuRole === 'gallery-radius') {
+            ev.stopPropagation();
+            const n = parseInt((el as HTMLInputElement).value, 10);
+            if (Number.isFinite(n) && n >= 0) {
+                thumbRadius = Math.min(n, 40);
+                writeNum(RADIUS_LS_KEY, thumbRadius);
+                relayoutGrid();
+            }
+            return;
+        }
         if (el.dataset.scuRole === 'filter-user') {
             ev.stopPropagation();
             filterUser = (el as HTMLSelectElement).value;
@@ -1004,6 +1057,28 @@ export function deleteConfirmToggleHtml(): string {
     `;
 }
 
+/** 图库「显示删除按钮」开关 HTML（同删除前确认样式）。 */
+function showDeleteToggleHtml(): string {
+    return `
+        <label class="scu-gallery-confirm" data-scu-action="gallery-confirm-label" title="每张图右下角是否显示删除按钮">
+            <input type="checkbox" data-scu-setting="showDeleteBtn" ${getSettings().showDeleteBtn ? 'checked' : ''}>
+            <span class="scu-lora-switch-track"><span class="scu-lora-switch-knob"></span></span>
+            <span class="scu-gallery-confirm-text">显示删除按钮</span>
+        </label>
+    `;
+}
+
+/** 图库「下载提示词」开关 HTML（同删除前确认样式）。 */
+function downloadMetaToggleHtml(): string {
+    return `
+        <label class="scu-gallery-confirm" data-scu-action="gallery-confirm-label" title="下载图片时连带 .md 提示词">
+            <input type="checkbox" data-scu-setting="downloadMetaMd" ${getSettings().downloadMetaMd ? 'checked' : ''}>
+            <span class="scu-lora-switch-track"><span class="scu-lora-switch-knob"></span></span>
+            <span class="scu-gallery-confirm-text">下载提示词</span>
+        </label>
+    `;
+}
+
 /** 刷新按钮（font-awesome 图标）。 */
 const REFRESH_ICON = '<i class="fa-solid fa-rotate-right"></i>';
 
@@ -1018,6 +1093,10 @@ const CLEAN_PNG_ICON =
 /** 放大镜图标（筛选）。 */
 const SEARCH_ICON =
     '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>';
+
+/** 外观图标（调色板，示意缩略图尺寸/圆角）。 */
+const APPEARANCE_ICON =
+    '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r="1"/><circle cx="17.5" cy="10.5" r="1"/><circle cx="8.5" cy="7.5" r="1"/><circle cx="6.5" cy="12.5" r="1"/><path d="M12 2a10 10 0 1 0 0 20 2 2 0 0 0 2-2 2 2 0 0 1 2-2h2a4 4 0 0 0 4-4 10 10 0 0 0-10-10Z"/></svg>';
 
 /** HTML 转义（筛选下拉的选项文本 / 值）。 */
 function escapeHtml(s: string): string {
@@ -1107,6 +1186,11 @@ export function galleryToolbarHtml(): string {
                     </label>
                 </div>
                 <div class="scu-gallery-row-right">
+                    ${
+                        isMobileClient()
+                            ? ''
+                            : `<button class="scu-btn scu-btn-icon scu-gallery-opendir" data-scu-action="gallery-open-dir" title="打开图片文件夹">${OPEN_DIR_ICON}</button>`
+                    }
                     <button class="scu-btn scu-btn-icon scu-gallery-refresh" data-scu-action="gallery-refresh" title="刷新">${REFRESH_ICON}</button>
                     <button class="scu-btn scu-gallery-more-btn${moreOpen ? ' scu-open' : ''}" data-scu-action="gallery-more-toggle" title="更多设置">
                         <span>更多</span>${CARET_ICON}
@@ -1115,12 +1199,14 @@ export function galleryToolbarHtml(): string {
             </div>
             <div class="scu-gallery-more"${moreOpen ? '' : ' style="display:none"'}>
                 <div class="scu-gallery-more-row">
-                    <button class="scu-btn" data-scu-action="gallery-open-dir" title="打开图片文件夹">${OPEN_DIR_ICON}<span>打开文件夹</span></button>
                     <button class="scu-btn scu-gallery-rebuild" data-scu-action="rebuild-index" title="把目录里未入索引的图补登记">${REBUILD_ICON}<span>重建索引</span></button>
                     <button class="scu-btn scu-gallery-cleanpng" data-scu-action="clean-png" title="清理原始 png 备份存档">${CLEAN_PNG_ICON}<span>清理PNG备份</span></button>
                     ${deleteConfirmToggleHtml()}
+                    ${showDeleteToggleHtml()}
+                    ${downloadMetaToggleHtml()}
+                    <button class="scu-btn scu-gallery-appearance-btn${appearanceOpen ? ' scu-open' : ''}" data-scu-action="gallery-appearance-toggle" title="调整图库显示">${APPEARANCE_ICON}<span>显示</span></button>
                 </div>
-                <div class="scu-gallery-more-row">
+                <div class="scu-gallery-more-row scu-gallery-appearance"${appearanceOpen ? '' : ' style="display:none"'}>
                     <label class="scu-gallery-num-field">每页显示
                         <input class="scu-input scu-input-num scu-gallery-jump scu-no-spin" type="number" min="1" data-scu-role="gallery-pagesize">
                         <span>张</span>
@@ -1131,6 +1217,10 @@ export function galleryToolbarHtml(): string {
                     </label>
                     <label class="scu-gallery-num-field">网格间距
                         <input class="scu-input scu-input-num scu-gallery-jump scu-no-spin" type="number" min="0" max="40" data-scu-role="gallery-gridgap">
+                        <span>px</span>
+                    </label>
+                    <label class="scu-gallery-num-field">圆角尺寸
+                        <input class="scu-input scu-input-num scu-gallery-jump scu-no-spin" type="number" min="0" max="40" data-scu-role="gallery-radius">
                         <span>px</span>
                     </label>
                 </div>
@@ -1161,10 +1251,11 @@ export function galleryPagerHtml(): string {
     `;
 }
 
-/** 把当前缩略图尺寸 / 网格间距写到容器的 CSS 变量上（网格会在翻页时重建，变量必须挂在不会重建的外层）。 */
+/** 把当前缩略图尺寸 / 网格间距 / 圆角写到容器的 CSS 变量上（网格会在翻页时重建，变量必须挂在不会重建的外层）。 */
 function applyGridStyle(root: HTMLElement): void {
     root.style.setProperty('--scu-thumb-size', `${thumbSize}px`);
     root.style.setProperty('--scu-grid-gap', `${gridGap}px`);
+    root.style.setProperty('--scu-thumb-radius', `${thumbRadius}px`);
 }
 
 /* ============ 供设置面板内嵌使用 ============ */

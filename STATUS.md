@@ -103,8 +103,10 @@
   - 后台预读：启动时读第 1 页（只读已有缩略图的，不触发原图懒生成）；进图库补第 2 页与最后一页；翻页后预读前后相邻页。
   - 全屏大图仍读原图（清晰度不降）。
   - 「每页 N 张」存 localStorage（key `scu-gallery-pagesize`），刷新后保留；默认 20。
-  - **缩略图尺寸 / 网格间距可调**（`scu-gallery-thumbsize` 默认 160px、`scu-gallery-gridgap` 默认 8px，都存 localStorage）：格子保持 1:1 方块，列宽 = 最大尺寸（`minmax(var(--scu-thumb-size), 1fr)`），只调尺寸不改图片比例。
-  - **工具栏只留常用**（`galleryToolbarHtml()`）：常显 `◀ m/n ▶` + `跳到第[]页` + 刷新 + 「更多 ▾」；打开文件夹 / 重建索引 / 删除前确认 / 每页张数 / 缩略图尺寸 / 网格间距 / 分类搜索全部收进「更多」手风琴（`moreOpen`，纯 UI 状态不持久化）。原「共 X 张图片」计数行已移除。
+  - **缩略图尺寸 / 网格间距 / 圆角可调**（`scu-gallery-thumbsize` 默认 160px、`scu-gallery-gridgap` 默认 8px、`scu-gallery-radius` 默认 6px，都存 localStorage）：格子保持 1:1 方块，列宽 = 最大尺寸（`minmax(var(--scu-thumb-size), 1fr)`），圆角写进 `--scu-thumb-radius`。
+  - **工具栏只留常用**（`galleryToolbarHtml()`）：常显 `◀ m/n ▶` + `跳到第[]页` + [打开文件夹（仅桌面，在刷新左边）] + 刷新 + 「更多 ▾」；「更多」里：① 重建索引 / 清理PNG备份 / 删除前确认 / 显示删除按钮 / 下载提示词 / 「显示」按钮（点它才展开每页张数 / 缩略图尺寸 / 网格间距 / 圆角四栏）② 分类搜索标题行 ③ 筛选框。原「共 X 张图片」计数行已移除。手机端不输出「打开文件夹」（`isMobileClient()`）。
+  - **「显示删除按钮」开关**（`settings.showDeleteBtn`，默认 true）与「下载提示词」开关（`settings.downloadMetaMd`，原在设置面板「更多→生成」，已移到图库「更多」）都复用 `scu-gallery-confirm` 滑块样式，改设置后 `refreshPage()` 重渲染网格。
+  - **全屏删除**：见「图库删除」段。
   - **底部另有左右翻页大按钮**（`.scu-gallery-pager`）：复用 `gallery-prev/next` 委托，两个按钮平铺撑满一行；禁用态由 `updatePagerUi` 的通用选择器自动接管。
   - **「重建索引」按钮**（`rebuild-index.ts` / `rebuildIndex()`，刷新按钮左边）：扫所有分组目录，把**尚未写进 gallery.json 的时间戳命名 webp** 补登记（连接失败后手动塞图用）。
     - 只认 `<数字>.webp`（stamp = 文件名），png / 非数字命名（如 UUID）一律不动；图→webp/md/改名由外部流程负责，按钮只登记索引。
@@ -190,14 +192,13 @@ simplecomfy/
   - **手机**：点中间热区（`img-zone-mid`）切换 `data-scu-actions-open` 属性，据此显示/隐藏顶部 `^` 与底部菜单。状态位挂在 `.scu-img-frame` 上。`toggleActionsMenu()` 非触屏设备直接 return，桌面不写成状态位。
 - **任意位置双击重生成**：`dblclick` 委托匹配 `.scu-img-frame`（不再只中间的 72%）；副作用：双击左右 14% 会先切一版再重生成、双击上 30% 会先折叠再重生成（属「任意位置双击」的固有取舍）。
 - 底部操作菜单 5 个图标：修改提示词 / 重新生成 / 全屏 / 下载 / 删除。**全屏从菜单点**（`img-fullscreen` → `openSlotFullscreen`），不再由中间单击触发。
-- **删除合并为一个 x 按钮**（`img-delete-menu` → `openImageDeleteMenu`）：弹四选一——删除这张图（`deleteCurrentImageNoConfirm`，只删图本体、正文标记留）/ 从正文移出（`detachCurrentImage`，图片留图库）/ 删除提示词（保留图片）（只删正文标记）/ 删除提示词（不保留图片）（删标记 + 删图本体）。旧的 `delete-img` / `detach-img` / `remove-prompt-img` 三个 action 已删除。
+- **删除合并为一个 x 按钮**（`img-delete-menu` → `openImageDeleteMenu`）：弹窗一行四按钮——「当前图片 / 提示词 / 全部 / 取消」，均分整行；只有「取消」是反色（`scu-btn-primary`），其余是普通描边按钮。动作对应：当前图片（`deleteCurrentImageNoConfirm`，只删图片本体、正文标记留）/ 提示词（只删正文标记、图片留图库）/ 全部（删正文标记 + 删图本体）。「移出正文（detach）」功能已删除（`detachImageToStandalone` 一并移除）；旧的 3 个独立删除 action（`delete-img` / `detach-img` / `remove-prompt-img`）也已删除。
 - 版本序号 `m/n` 挂在 **`.scu-img-frame`** 里（不是槽体外层 `.scu-img-slot-body`）：外层是整行宽度，窄图时序号会飘到图片外面；挂 frame 上才贴着图片右下角。只有多版本（>1）才显示。
 - 单击/双击区分：中间单击开关菜单延迟 230ms 执行，`dblclick`（capture 阶段）触发重生成时把待执行的动作取消（`lastMidClick = 0`）。
 - 正文标记被替换成槽位后，若所在 `<p>` 里没有可见内容（无文字、无 img/br），打 `.scu-slot-wrapper` 去掉段间距——否则浏览器拆出的空壳 `<p>` 会多出一行高度。
   - **判断内容时要算 `<br>`/`<img>`**：酒馆虚拟化裁剪只留 `<br>`，若忽略会被误判成空段而丢行。
 - `observers` 里加了一次「整片消息没有槽位但还有原文」的兜底重渲染（切聊天、左右滑步重建 DOM 用）。
 - 图标条浮在图片**底部居中**，5 个图标（见上）。背景半透明黑 + `backdrop-filter`，图标白色描边 + `drop-shadow` 保证压在图上也看得清。
-- 从正文移出（`detachCurrentImage`）：把这张图从当前分组摘到按时间戳的独立分组，正文该位置显示剩余版本、没版本就退回未出图，图片与图库记录保留。
 - 下载用 `<a download>` + objectURL，**延迟 10s 再 revoke**，立刻 revoke 会中断下载。
 - `resyncSlots()` 导出给图库删除后调用，只重渲染「当前挂着的图已被删」的槽位，避免无谓重渲染导致闪烁。
 - **双击重生成反馈**：双击图片先给 `.scu-img-frame` 加 `scu-img-regen-shake` 晃动一下，随后排队/生成中在 frame 右上角显示 `.scu-img-regen-status` 状态卡片（「排队中 / 生成中(x s)」+ 停止按钮）。状态卡片由 `renderSlotStatus` 在「已出图 + loading」时开启。
@@ -210,11 +211,14 @@ simplecomfy/
 - **删除正文中提示词**（`chat-render.ts` 的 `deleteMarkFromChat`）：把 `ctx().chat[mesId].mes` 里的整段 `image###...###` 删掉（真正改聊天原文），`saveChat()` 后 emit `MESSAGE_EDITED` 让酒馆重绘（TT 的 `updateMessageBlock()` 实测会抛 `reading 'role'`，不能依赖）。定位是**逐段扫描**每个 `image###...###`，挑第一个内部 `includes(scuMarkPrompt)` 的整段删——绝不能用「提示词 + 通配」一个跨段正则去套，否则相邻两段提示词相近时会把中间夹着的其它标记一起吞掉（踩过：4 个标记被删成 2 个）。
   - 未出图卡片（full/compact 右上角小 x、button 形态 GENERATE 后）：`data-scu-action="remove-prompt"`，弹窗「确认删除正文中提示词？（无可恢复备份）」【取消】【确认删除】，受设置 `confirmDeletePrompt`（「更多→提示词卡片」勾选框，默认 true）控制，取消勾选则不弹窗直接删。
   - 已出图图片：删除合并成一个 x 按钮，弹四选一，详见上文「删除合并为一个 x 按钮」。
-- **下载统一**：正文图标条与大图查看器都用 `downloadImageWithMeta(FsItem)`（fullscreen-viewer 导出）。规则：png 只下 png（自带元数据）；webp 连带 `<stamp>.md` 一起下。
+- **下载统一**：正文图标条、大图查看器、图库都用 `downloadImageWithMeta(FsItem)`（fullscreen-viewer 导出）。规则：目录下有 `<stamp>.png` → 下 png，否则下 webp；勾选 `downloadMetaMd` → 再附 `<stamp>.md`。
 
 ## 图库删除
 - 每格右上角删除按钮默认 `opacity:0`，hover 才显形；删除走 `capture` 阶段监听并 `stopPropagation`，否则会同时触发缩略图的「打开大图」。
+- **删除按钮显隐**：设置 `showDeleteBtn`（默认 true，图库「更多」第一排的「显示删除按钮」滑块）。取消勾选后网格不再输出 `.scu-gallery-del`，只能看不能删。
+- **删除不存在的文件不再报后端错误**：`store.deleteImageBlob` 删前先 `listBlobKeys` 查 key 是否存在，不存在直接跳过（`saveOriginal=false` 时没存 png，旧逻辑对缺失 png 调 `deleteBlob` 会弹宿主「后端错误 Not found」）。
 - 大图预览右上角有删除 + 关闭。
+- **全屏看图底部工具栏新增删除按钮（x 号）**：正文/图库打开的全屏都有。点击弹与图库相同的删除确认框（`confirmDeleteDialog`），确认后调 `onDelete(stamp, ext)` 回调。删除后从 `items` 里 splice 当前项、释放 objectURL、渲染下一张；删空则关闭。`root.scuFrom` 一并清掉（原图没了，不再缩回）。`FsOptions.onDelete` 由调用方实现：图库走 `removeImageRecord + refreshCurrentGrid + resyncSlots`，正文走 `removeImageRecord + releaseSlotUrl + showGroupInSlot`。
 - 删除统一走 `store.removeImageRecord(stamp, ext)`：图片本体 + 参数 md + `gallery.json` 里所有引用一起清；分组删空就整个摘掉。
 - `gallery-ui.ts` 用 `currentRefresh` 记住当前网格的刷新函数，独立面板和内嵌页共用 `bindGalleryActions`。
 - 恢复图片：按正文提示词 hash 找分组（`restoreSlotImages` / `showGroupInSlot`）。
@@ -306,7 +310,7 @@ ImportTime: YYYY-MM-DD HH:mm:ss
 - 图标：方块停止 SVG（描边），红色 `#e66` 与失败态一致。
 
 ## 图库工具栏与存储路径
-- 工具栏一行两端对齐：左 `◀ m/n ▶ 跳到第[]页`、右 [刷新][更多 ▾]；「更多」展开后：① 打开文件夹 / 重建索引 / 删除前确认（图标在前的按钮样式，滑块挂在按钮右侧）② 每页张数 / 缩略图尺寸 / 网格间距 ③ 分类搜索标题行（🔍 + 「分类搜索」 + 右侧「清除筛选」）④ 候选框单独一行（user/char/日期），窄屏时只有候选框换行、标题行不散。
+- 工具栏一行两端对齐：左 `◀ m/n ▶ 跳到第[]页`、右 [打开文件夹(仅桌面)][刷新][更多 ▾]；「更多」展开后：① 重建索引 / 清理PNG备份 / 删除前确认 / 显示删除按钮 / 下载提示词 / 「显示」按钮 ② 显示子行（每页张数 / 缩略图尺寸 / 网格间距 / 圆角，默认收起，点「显示」才展开）③ 分类搜索标题行 ④ 候选框单独一行（user/char/日期），窄屏时只有候选框换行、标题行不散。
 - **`bindGalleryActions` 每个容器只绑一次**（`boundGalleryRoot`）：容器不随切页销毁，重复 bind 会让一个点击触发 N 次，「更多」被翻两次 = 看起来点不动。
 - **「删除前确认」是 `<label data-scu-action="gallery-confirm-label">`，点击由委托手动翻转 checkbox**：里面的 input 是 `pointer-events:none` + 零尺寸，靠 label 原生转发在嵌套面板里会失效（表现为选不了）。
 - **分类搜索栏用 grid 两列排**（`repeat(auto-fit, minmax(150px,1fr))` + 每项 `auto minmax(0,1fr)`），标签与下拉同 20px 行高才对齐；用 flex + inline 下拉曾出现「日期那格变竖排/上下错位」，别再改回 flex 行内布局。

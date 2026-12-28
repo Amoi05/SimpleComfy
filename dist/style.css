@@ -860,6 +860,10 @@
     font-weight: 600;
 }
 
+.scu-btn-primary:hover {
+    color: #111;
+}
+
 /* 实心红底 + 白字（着重危险操作，如「取消全部」）：底色与字色相反 */
 .scu-btn-danger {
     background: var(--SmartThemeQuoteColor);
@@ -1970,6 +1974,11 @@
     background: rgba(0, 0, 0, 0.6);
 }
 
+/* 全屏看图里的删除确认框：要压在全屏覆盖层（z-index 2000020）之上 */
+.scu-dialog-mask.scu-fs-confirm-mask {
+    z-index: 2000040;
+}
+
 .scu-dialog {
     width: min(520px, 92vw);
     max-height: 88vh;
@@ -1992,6 +2001,20 @@
 
 .scu-dialog-sm {
     width: min(360px, 90vw);
+}
+
+/* 多选一弹窗的按钮行：每行撑满等分，按钮内容居中 */
+.scu-dialog-choices {
+    display: flex;
+    gap: 8px;
+}
+
+.scu-dialog-choices .scu-btn {
+    flex: 1 1 0;
+    min-width: 0;
+    justify-content: center;
+    white-space: nowrap;
+    padding: 6px 6px;
 }
 
 /* 弹窗里的多行输入框（修改提示词）：默认撑开，避免 rows 太小时一屏看不全，
@@ -2349,7 +2372,7 @@
 
 .scu-gallery-thumb {
     aspect-ratio: 1 / 1;
-    border-radius: 6px;
+    border-radius: var(--scu-thumb-radius, 6px);
     overflow: hidden;
     background: rgba(255, 255, 255, 0.05);
     cursor: pointer;

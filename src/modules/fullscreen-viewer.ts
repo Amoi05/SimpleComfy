@@ -12,7 +12,7 @@
  */
 
 import { getSettings } from './config';
-import { loadMetaMd, parseMdMeta } from './store';
+import { loadImageBlob, loadMetaMd, parseMdMeta, stampHasPng } from './store';
 
 export interface FsItem {
     stamp: number;
@@ -35,6 +35,8 @@ export interface FsOptions {
     fromRect?: { left: number; top: number; width: number; height: number };
     /** 关闭时把「最后停在的那张」回调出去（正文槽位用来同步当前版本）。 */
     onClose?: (stamp: number) => void;
+    /** 删除当前图：由调用方实现实际删除与后续刷新。 */
+    onDelete?: (stamp: number, ext: string) => Promise<void> | void;
 }
 
 type ViewerEl = HTMLElement & {
@@ -103,18 +105,19 @@ async function copyText(text: string): Promise<boolean> {
 }
 
 /**
- * 统一下载：正文图标条和大图查看器共用。
+ * 统一下载：正文图标条、大图查看器、图库共用。
  *
- * - 提供 load（能读原图 blob）：下主图本体；是否连带 `stamp.md` 由设置 `downloadMetaMd` 决定
- *   （勾选时无论 png/webp 都附 md；不勾选只下图片本体）。
- * - 只有直链（url）：直接按 fileName 下载该地址。
+ * 规则：
+ *   - 目录下有 `<stamp>.png` → 下 png；否则下 webp。
+ *   - 勾选 `downloadMetaMd` → 再附 `<stamp>.md`。
+ *   - 只有直链（url）没有 load：按 ext 直接下该地址。
  */
 export async function downloadImageWithMeta(item: FsItem, fallbackUrl?: string): Promise<void> {
     const ext = (item.ext ?? '').toLowerCase();
     const withMd = getSettings().downloadMetaMd;
     if (item.load) {
-        const blob = await item.load();
-        const useExt = ext || (blob.type === 'image/webp' ? 'webp' : 'png');
+        const useExt = (await stampHasPng(item.stamp)) ? 'png' : ext || 'webp';
+        const blob = await loadImageBlob(item.stamp, useExt);
         saveBlobAs(blob, `${item.stamp}.${useExt}`);
         if (withMd) {
             const md = await loadMetaMd(item.stamp);
@@ -138,6 +141,48 @@ const ICON_DOWNLOAD = '<svg viewBox="0 0 24 24" width="20" height="20" fill="non
 const ICON_INFO = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M3 6h.01"/><path d="M3 12h.01"/><path d="M3 18h.01"/></svg>';
 /** 复制图标（两张叠起的方片）。 */
 const ICON_COPY = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>';
+/** 删除图标（x 号）。 */
+const ICON_DELETE = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>';
+
+/** 全屏删除确认框：确认返回 true（样式仿图库删除确认框）。 */
+function confirmDeleteDialog(): Promise<boolean> {
+    return new Promise<boolean>((resolve) => {
+        const mask = document.createElement('div');
+        mask.className = 'scu-dialog-mask scu-fs-confirm-mask';
+        mask.innerHTML = `
+            <div class="scu-dialog scu-dialog-sm">
+                <div class="scu-dialog-title">删除这张图？</div>
+                <div class="scu-dialog-text">图片、参数和正文里的记录会一起删除，无法恢复。</div>
+                <div class="scu-row scu-row-end">
+                    <button class="scu-btn" data-scu-fs-confirm="no">取消</button>
+                    <button class="scu-btn scu-btn-danger" data-scu-fs-confirm="yes">删除</button>
+                </div>
+            </div>
+        `;
+        let done = false;
+        const finish = (val: boolean): void => {
+            if (done) {
+                return;
+            }
+            done = true;
+            mask.remove();
+            resolve(val);
+        };
+        mask.addEventListener('click', (ev) => {
+            const btn = (ev.target as HTMLElement).closest<HTMLElement>('[data-scu-fs-confirm]');
+            if (!btn) {
+                if (ev.target === mask) {
+                    finish(false);
+                }
+                return;
+            }
+            finish(btn.dataset.scuFsConfirm === 'yes');
+        });
+        // 吞掉按下事件，避免酒馆「点空白合上抽屉」被这一层点击触发
+        mask.addEventListener('mousedown', (ev) => ev.stopPropagation(), true);
+        document.body.appendChild(mask);
+    });
+}
 
 /** 当前是否有全屏查看器开着。 */
 export function isFullscreenViewerOpen(): boolean {
@@ -224,6 +269,7 @@ export function openFullscreenViewer(opts: FsOptions): void {
         <div class="scu-fs-toolbar">
             <button class="scu-fs-tool scu-fs-download" title="下载图片">${ICON_DOWNLOAD}</button>
             <button class="scu-fs-tool scu-fs-prompt-toggle" title="提示词详情">${ICON_INFO}</button>
+            <button class="scu-fs-tool scu-fs-delete" title="删除图片">${ICON_DELETE}</button>
         </div>
         <div class="scu-fs-prompt">
             <button class="scu-fs-prompt-copy" title="复制提示词">${ICON_COPY}<span>复制</span></button>
@@ -322,6 +368,53 @@ export function openFullscreenViewer(opts: FsOptions): void {
     downloadEl?.addEventListener('click', (ev) => {
         ev.stopPropagation();
         void doDownload();
+    });
+
+    /* ---------- 删除 ---------- */
+    const deleteEl = root.querySelector('.scu-fs-delete') as HTMLButtonElement;
+    const doDelete = async (): Promise<void> => {
+        const it = items[idx];
+        if (!it) {
+            return;
+        }
+        if (!opts.onDelete) {
+            return;
+        }
+        const ok = await confirmDeleteDialog();
+        if (!ok || viewer !== root) {
+            return;
+        }
+        try {
+            await opts.onDelete(it.stamp, it.ext ?? '');
+        } catch (err) {
+            console.warn('[scu] 全屏删除图片失败:', it.stamp, err);
+            return;
+        }
+        if (viewer !== root) {
+            return;
+        }
+        // 从列表里移除当前项，释放它的 objectURL
+        const [removed] = items.splice(idx, 1);
+        if (removed) {
+            const owned = ownedUrls.get(removed.stamp);
+            if (owned) {
+                URL.revokeObjectURL(owned);
+                ownedUrls.delete(removed.stamp);
+            }
+        }
+        // 删过图就不再「缩回打开时那张图的位置」——原图已不存在，硬缩会闪白框
+        root.scuFrom = undefined;
+        if (!items.length) {
+            closeFullscreenViewer();
+            return;
+        }
+        // 停在原位置（若删的是最后一张则回退到末尾）
+        const next = Math.min(idx, items.length - 1);
+        void render(next);
+    };
+    deleteEl?.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        void doDelete();
     });
 
 

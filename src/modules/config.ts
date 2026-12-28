@@ -52,6 +52,8 @@ export interface ScuSettings {
     defaultHeight: number;
     /** 图库删除前是否弹确认框，默认 true。 */
     confirmDelete: boolean;
+    /** 图库每张图右下角是否显示删除按钮，默认 true（取消勾选后只能看、不能删）。 */
+    showDeleteBtn: boolean;
     /** 删除正文中提示词时是否弹确认框，默认 true。 */
     confirmDeletePrompt: boolean;
     /** 下载图片时是否连带下载提示词 md，默认 false（不勾选只下图片本体）。 */
@@ -89,6 +91,7 @@ function defaults(): ScuSettings {
         defaultWidth: 1024,
         defaultHeight: 1024,
         confirmDelete: true,
+        showDeleteBtn: true,
         confirmDeletePrompt: true,
         downloadMetaMd: false,
         promptCardStyle: 'full',
@@ -115,6 +118,7 @@ export function getSettings(): ScuSettings {
             defaultWidth: typeof raw.defaultWidth === 'number' && raw.defaultWidth > 0 ? raw.defaultWidth : d.defaultWidth,
             defaultHeight: typeof raw.defaultHeight === 'number' && raw.defaultHeight > 0 ? raw.defaultHeight : d.defaultHeight,
             confirmDelete: typeof raw.confirmDelete === 'boolean' ? raw.confirmDelete : d.confirmDelete,
+            showDeleteBtn: typeof raw.showDeleteBtn === 'boolean' ? raw.showDeleteBtn : d.showDeleteBtn,
             confirmDeletePrompt: typeof raw.confirmDeletePrompt === 'boolean' ? raw.confirmDeletePrompt : d.confirmDeletePrompt,
             downloadMetaMd: typeof raw.downloadMetaMd === 'boolean' ? raw.downloadMetaMd : d.downloadMetaMd,
             promptCardStyle:

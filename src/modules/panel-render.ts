@@ -115,11 +115,6 @@ function paneConn(settings: ScuSettings): string {
                 <label class="scu-radio"><input type="radio" name="scu-savefmt" value="origin" data-scu-setting="saveOriginal" ${settings.saveOriginal ? 'checked' : ''}> 存 png 备份</label>
                 <div class="scu-hint">图片始终以 webp 加载。存 png =额外保留一份原始 png，防止提示词解析出错</div>
             </div>
-            <div class="scu-row">
-                <label class="scu-label">下载提示词(.md)</label>
-                <label class="scu-radio"><input class="scu-checkbox" type="checkbox" data-scu-setting="downloadMetaMd" ${settings.downloadMetaMd ? 'checked' : ''}></label>
-                <div class="scu-hint">勾选时下载图片会连带 .md 提示词文件；不勾选则只下图片本体</div>
-            </div>
         `)}
         ${sectionHtml('正文显示', `
             <div class="scu-row">

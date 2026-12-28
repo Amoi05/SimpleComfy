@@ -509,14 +509,39 @@ export async function cacheLoraThumbFromUrl(lora: string, url: string): Promise<
     }
 }
 
-/** 删除图片本体（按 stamp 定位分组表）。 */
+/** 某张表下是否存在指定 key（避免对不存在的文件调 deleteBlob 触发后端 Not found 报错）。 */
+async function tableHasKey(table: string, key: string): Promise<boolean> {
+    try {
+        const store = await getStore();
+        const keys = await store.listBlobKeys({ namespace: NAMESPACE, table });
+        return keys.includes(key);
+    } catch (err) {
+        console.warn('[scu] 列出表内容失败:', table, err);
+        return false;
+    }
+}
+
+/** 删除图片本体（按 stamp 定位分组表）；文件不存在就跳过，不触发后端报错。 */
 export async function deleteImageBlob(stamp: number, ext: string): Promise<void> {
-    const store = await getStore();
     const table = await resolveStampTable(stamp);
     if (!table) {
         return;
     }
-    await store.deleteBlob({ namespace: NAMESPACE, table, key: `${stamp}.${ext}` });
+    const key = `${stamp}.${ext}`;
+    if (!(await tableHasKey(table, key))) {
+        return;
+    }
+    const store = await getStore();
+    await store.deleteBlob({ namespace: NAMESPACE, table, key });
+}
+
+/** 该 stamp 目录下是否有原始 png 备份（下载时优先下 png 用）。 */
+export async function stampHasPng(stamp: number): Promise<boolean> {
+    const table = await resolveStampTable(stamp);
+    if (!table) {
+        return false;
+    }
+    return tableHasKey(table, `${stamp}.png`);
 }
 
 /** 删除参数 md（按 stamp 定位分组表）。 */
@@ -1009,44 +1034,6 @@ export async function setVersionToStamp(hash: string, stamp: number): Promise<bo
     }
     map[hash] = { ...saved, versions, current: idx };
     await saveGalleryMap(map);
-    return true;
-}
-
-/**
- * 从分组里把某一张图「摘出去」：正文位置不再显示它，但图库仍保留。
- *
- * 做法：把 stamp 从原分组 versions 里移除（原正文位置不再有这张），
- * 再登记到一个按时间戳唯一化的独立分组（键与 rebuild-index 的 fallbackHash 一致），
- * user/char 沿用原分组。图片本体 / md / 缩略图都不动。
- * 返回是否摘出成功（找不到所属分组则 false）。
- */
-export async function detachImageToStandalone(stamp: number): Promise<boolean> {
-    const map = await loadGalleryMap();
-    let owner: { user: string; char: string } | null = null;
-    let changed = false;
-    for (const [hash, group] of Object.entries(map)) {
-        if (!group?.versions?.includes(stamp)) {
-            continue;
-        }
-        owner = { user: group.user ?? '', char: group.char ?? '' };
-        const versions = group.versions.filter((v) => v !== stamp);
-        if (versions.length) {
-            const current = Math.min(group.current, versions.length - 1);
-            map[hash] = { ...group, versions, current };
-        } else {
-            delete map[hash];
-        }
-        changed = true;
-        break;
-    }
-    if (!owner) {
-        return false;
-    }
-    const standaloneKey = promptHash(`__scu_fallback__${stamp}`);
-    map[standaloneKey] = { versions: [stamp], current: 0, user: owner.user, char: owner.char };
-    if (changed) {
-        await saveGalleryMap(map);
-    }
     return true;
 }
 

@@ -15,7 +15,6 @@ import { getSettings } from './config';
 import { cancelTask, enqueueTask, findActiveTaskByGroup, getTaskStatus } from './generation';
 import { downloadImageWithMeta, isFullscreenViewerOpen, openFullscreenViewer, type FsItem } from './fullscreen-viewer';
 import {
-    detachImageToStandalone,
     loadImageBlob,
     loadMetaMd,
     parseMdPrompt,
@@ -1019,27 +1018,40 @@ async function removePromptOnly(slot: HTMLElement): Promise<void> {
 
 /**
  * 多选一确认框：返回选中的 action（点取消 / 遮罩返回 null）。
- * 用于「全部删除 / 仅删除提示词 / 取消」这类三按钮弹窗。
+ * rows 是「每行的选项 action 列表」，可按行排布。每个 action 的样式/文案从 choices 里查。
+ * 未在 choices 里出现、但标了 action='cancel' 的条目会走取消样式。
  */
 function threeChoiceDialog(
     title: string,
     message: string,
-    choices: Array<{ action: string; label: string; danger?: boolean }>,
+    choices: Array<{ action: string; label: string; danger?: boolean; primary?: boolean }>,
+    rows?: string[][],
 ): Promise<string | null> {
     return new Promise<string | null>((resolve) => {
         const mask = document.createElement('div');
         mask.className = 'scu-dialog-mask';
-        const btns = choices
-            .map((ch) => `<button class="scu-btn ${ch.danger ? 'scu-btn-danger' : ''}" data-scu-choice="${ch.action}">${ch.label}</button>`)
+        const byAction = new Map(choices.map((ch) => [ch.action, ch]));
+        const layout: string[][] = rows ?? [choices.map((ch) => ch.action)];
+        const rowHtml = layout
+            .map((row) => {
+                const btns = row
+                    .map((action) => {
+                        const ch = byAction.get(action);
+                        if (!ch) {
+                            return '';
+                        }
+                        const cls = ch.primary ? 'scu-btn-primary' : ch.danger ? 'scu-btn-danger' : '';
+                        return `<button class="scu-btn ${cls}" data-scu-choice="${ch.action}">${ch.label}</button>`;
+                    })
+                    .join('');
+                return `<div class="scu-dialog-choices">${btns}</div>`;
+            })
             .join('');
         mask.innerHTML = `
             <div class="scu-dialog scu-dialog-sm">
                 <div class="scu-dialog-title">${title}</div>
                 ${message ? `<div class="scu-dialog-text">${message}</div>` : ''}
-                <div class="scu-row scu-row-end">
-                    <button class="scu-btn" data-scu-choice="cancel">取消</button>
-                    ${btns}
-                </div>
+                ${rowHtml}
             </div>
         `;
         let done = false;
@@ -1085,21 +1097,21 @@ async function deleteCurrentImageNoConfirm(slot: HTMLElement): Promise<void> {
 }
 
 /**
- * 图片菜单的「删除」按钮：弹四选一，统一处理所有删除类操作。
- *   - 删除这张图：删图片本体，正文标记还在（分组没版本了就退回未出图）
- *   - 从正文移出：正文不再显示它，图片本体与图库记录保留
- *   - 删除提示词（保留图片）：只删正文标记，图片与图库记录保留
- *   - 删除提示词（不保留图片）：删正文标记 + 删图片本体
+ * 图片菜单的「删除」按钮：弹窗一行四选一，统一处理所有删除类操作。
+ *   - 当前图片：只删这张图片本体，正文标记保留（分组没版本了就退回未出图）
+ *   - 提示词：只删正文标记，图片与图库记录保留
+ *   - 全部：删正文标记 + 删图片本体
+ *   - 取消
  */
 async function openImageDeleteMenu(slot: HTMLElement): Promise<void> {
     const choice = await threeChoiceDialog(
-        '要删除什么？（无可恢复备份）',
-        '删除这张图 = 只删图片本体；从正文移出 = 图片留在图库；删除提示词 = 删掉正文里这段 image### 标记。',
+        '要删除什么？',
+        '当前图片 = 删除该图本地存储；提示词 = 删正文提示词，图片仍可在图库查看；全部 = 提示词与图片都删。',
         [
-            { action: 'delete', label: '删除这张图', danger: true },
-            { action: 'detach', label: '从正文移出', danger: false },
-            { action: 'remove-prompt-keep', label: '删除提示词（保留图片）', danger: false },
-            { action: 'remove-prompt-drop', label: '删除提示词（不保留图片）', danger: true },
+            { action: 'delete', label: '当前图片', danger: false },
+            { action: 'remove-prompt-keep', label: '提示词', danger: false },
+            { action: 'remove-prompt-drop', label: '全部', danger: false },
+            { action: 'cancel', label: '取消', primary: true },
         ],
     );
     if (!choice) {
@@ -1107,10 +1119,6 @@ async function openImageDeleteMenu(slot: HTMLElement): Promise<void> {
     }
     if (choice === 'delete') {
         await deleteCurrentImageNoConfirm(slot);
-        return;
-    }
-    if (choice === 'detach') {
-        await detachCurrentImage(slot);
         return;
     }
     if (choice === 'remove-prompt-keep') {
@@ -1142,32 +1150,6 @@ async function openImageDeleteMenu(slot: HTMLElement): Promise<void> {
         slot.remove();
         markSlotPlaceholders();
     }
-}
-
-/**
- * 从正文移除当前这张：正文这个位置不再显示它，但图片本体、md、图库记录都保留。
- * 与「删除」不同——它是把这张图从当前分组摘到一个按时间戳独立的分组，
- * 图库网格里依然能看到它（常用于一个位置生成了多张、只想让部分进正文）。
- */
-async function detachCurrentImage(slot: HTMLElement): Promise<void> {
-    const stamp = slot.dataset.scuStamp ? parseInt(slot.dataset.scuStamp, 10) : 0;
-    if (!stamp) {
-        return;
-    }
-    let ok = false;
-    try {
-        ok = await detachImageToStandalone(stamp);
-    } catch (err) {
-        console.warn('[scu] 从正文移除失败:', stamp, err);
-        return;
-    }
-    if (!ok) {
-        return;
-    }
-    // 正文槽位重新按分组解析：分组里还有别的版本就显示它们，空了就退回未出图
-    releaseSlotUrl(slot);
-    delete slot.dataset.scuStamp;
-    await showGroupInSlot(slot);
 }
 
 /** 用当前这张图的原提示词直接重新生成一张（不弹框）。 */
@@ -1333,6 +1315,12 @@ async function openSlotFullscreen(slot: HTMLElement): Promise<void> {
                     console.warn('[scu] 同步大图当前版本失败:', err);
                 }
             })();
+        },
+        onDelete: async (stamp, ext) => {
+            await removeImageRecord(stamp, ext);
+            releaseSlotUrl(slot);
+            delete slot.dataset.scuStamp;
+            await showGroupInSlot(slot);
         },
     });
     // ghost 只做放大过渡残影，浮层淡入后移除
