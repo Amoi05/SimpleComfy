@@ -104,14 +104,15 @@
   - 全屏大图仍读原图（清晰度不降）。
   - 「每页 N 张」存 localStorage（key `scu-gallery-pagesize`），刷新后保留；默认 20。
   - **缩略图尺寸 / 网格间距 / 圆角可调**（`scu-gallery-thumbsize` 默认 160px、`scu-gallery-gridgap` 默认 8px、`scu-gallery-radius` 默认 6px，都存 localStorage）：格子保持 1:1 方块，列宽 = 最大尺寸（`minmax(var(--scu-thumb-size), 1fr)`），圆角写进 `--scu-thumb-radius`。
-  - **工具栏只留常用**（`galleryToolbarHtml()`）：常显 `◀ m/n ▶` + `跳到第[]页` + [打开文件夹（仅桌面，在刷新左边）] + 刷新 + 「更多 ▾」；「更多」里：① 重建索引 / 清理PNG备份 / 删除前确认 / 显示删除按钮 / 下载提示词 / 「显示」按钮（点它才展开每页张数 / 缩略图尺寸 / 网格间距 / 圆角四栏）② 分类搜索标题行 ③ 筛选框。原「共 X 张图片」计数行已移除。手机端不输出「打开文件夹」（`isMobileClient()`）。
-  - **「显示删除按钮」开关**（`settings.showDeleteBtn`，默认 true）与「下载提示词」开关（`settings.downloadMetaMd`，原在设置面板「更多→生成」，已移到图库「更多」）都复用 `scu-gallery-confirm` 滑块样式，改设置后 `refreshPage()` 重渲染网格。
+  - **工具栏只留常用**（`galleryToolbarHtml()`）：常显 `◀ m/n ▶` + `跳到第[]页` + [打开文件夹（仅桌面，在刷新左边）] + 刷新 + 「更多 ▾」；「更多」里：① 重建索引 / 清理PNG备份 / 删除前确认 / 下载提示词 / 「外观」按钮（点它才展开每页张数 / 缩略图尺寸 / 网格间距 / 圆角 / 右下角按钮下拉框）② 分类搜索标题行 ③ 筛选框。原「共 X 张图片」计数行已移除。手机端不输出「打开文件夹」（`isMobileClient()`）。
+  - **图库格子右下角按钮模式**（`settings.galleryActionBtn`，`'none' | 'delete' | 'download'`，默认 `'delete'`；是它取代了旧的 `showDeleteBtn`）：`'delete'` 显示删除 x、`'download'` 同位置换成下载按钮（`gallery-download`，复用 `downloadImageWithMeta`，连同 `downloadMetaMd` 设置一起）、`'none'` 不显示。设置项是「外观」行末尾的下拉框（选项：不显示按钮 / 显示删除按钮 / 显示下载按钮，样式沿用 `scu-input`），改后 `refreshPage()` 重渲染。
+  - 「下载提示词」开关（`settings.downloadMetaMd`，原在设置面板「更多→生成」，已移到图库「更多」）复用 `scu-gallery-confirm` 滑块样式。
   - **全屏删除**：见「图库删除」段。
   - **底部另有左右翻页大按钮**（`.scu-gallery-pager`）：复用 `gallery-prev/next` 委托，两个按钮平铺撑满一行；禁用态由 `updatePagerUi` 的通用选择器自动接管。
   - **「重建索引」按钮**（`rebuild-index.ts` / `rebuildIndex()`，刷新按钮左边）：扫所有分组目录，把**尚未写进 gallery.json 的时间戳命名 webp** 补登记（连接失败后手动塞图用）。
     - 只认 `<数字>.webp`（stamp = 文件名），png / 非数字命名（如 UUID）一律不动；图→webp/md/改名由外部流程负责，按钮只登记索引。
     - prompt 取同名 md 正文（`parseMdPrompt`），缺则用 `'1girl,solo'` 的哈希兜底；user/char 取 md frontmatter，缺则从同目录已索引图反推，仍缺跳过。
-  - **「清理PNG备份」按钮**（`gallery-ui.ts` 的 `openPngCleanDialog` + `store.ts` 的 `scanPngBackups/measurePngBackups/deletePngBackups`）：在「重建索引」和「删除前确认」之间。点开先统计原始 png 数量与占用（逐个 `getBlob` 读 `.size`，TT 无 stat 接口），再提供「删除超过 1/3/7 天」。判断新旧直接用 stamp（毫秒时间戳），只删 `.png`（webp / md 不动）。
+  - **「清理PNG备份」按钮**（`gallery-ui.ts` 的 `openPngCleanDialog` + `store.ts` 的 `scanPngBackups/measurePngBackups/deletePngBackups`）：在「重建索引」和「删除前确认」之间。点开先统计原始 png 数量与占用（逐个 `getBlob` 读 `.size`，TT 无 stat 接口），再提供范围按钮【一周前】【一个月前】【全部】【取消】。判断新旧直接用 stamp（毫秒时间戳），只删 `.png`（webp / md 不动）。
 
 ### 落盘（实测确认）
 图片与索引全部落在 `<data_root>/_tauritavern/extension-store/simplecomfy/`（`data_root` 随安装形态变化，见「图库工具栏与存储路径」）：

@@ -9,7 +9,7 @@
 
 import { resyncSlots } from './chat-render';
 import { getSettings, saveSettings } from './config';
-import { openFullscreenViewer, setJumpGalleryHook } from './fullscreen-viewer';
+import { downloadImageWithMeta, openFullscreenViewer, setJumpGalleryHook } from './fullscreen-viewer';
 import { rebuildIndex } from './rebuild-index';
 import {
     deletePngBackups,
@@ -278,6 +278,9 @@ let moreOpen = false;
 let currentPage = 0;
 
 const CLOSE_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>';
+/** 下载图标（向下箭头 + 托盘），跟全屏工具栏的下载图标同款。 */
+const DOWNLOAD_ICON =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 12 5 5 5-5"/><path d="M5 21h14"/></svg>';
 
 /** 确认框：确认返回 true。 */
 function confirmDialog(title: string, message: string): Promise<boolean> {
@@ -372,7 +375,7 @@ function formatBytes(bytes: number): string {
 }
 
 /**
- * 清理 png 备份弹窗：先统计数量与占用，再提供「删除超过 N 天」。
+ * 清理 png 备份弹窗：先统计数量与占用，再提供清理范围【一周前】【一个月前】【全部】。
  * 删除只清 `.png`（webp / md 保留），完成后重扫网格（png 删了不影响图库，但顺手刷一次计数）。
  */
 function openPngCleanDialog(onDone: () => void): void {
@@ -383,16 +386,18 @@ function openPngCleanDialog(onDone: () => void): void {
             <div class="scu-dialog-title">清理 PNG 备份</div>
             <div class="scu-dialog-text" data-scu-role="png-stats">统计中…</div>
             <div class="scu-row scu-row-end">
+                <button class="scu-btn scu-btn-danger" data-scu-action="png-w1" disabled>一周前</button>
+                <button class="scu-btn scu-btn-danger" data-scu-action="png-m1" disabled>一个月前</button>
+                <button class="scu-btn scu-btn-danger" data-scu-action="png-all" disabled>全部</button>
                 <button class="scu-btn" data-scu-action="png-cancel">取消</button>
-                <button class="scu-btn scu-btn-danger" data-scu-action="png-d1" disabled>删除超过 1 天</button>
-                <button class="scu-btn scu-btn-danger" data-scu-action="png-d3" disabled>删除超过 3 天</button>
-                <button class="scu-btn scu-btn-danger" data-scu-action="png-d7" disabled>删除超过 7 天</button>
             </div>
         </div>
     `;
     document.body.appendChild(mask);
     const statsEl = mask.querySelector('[data-scu-role="png-stats"]') as HTMLElement;
-    const dayBtns = ['png-d1', 'png-d3', 'png-d7'].map((a) => mask.querySelector(`[data-scu-action="${a}"]`) as HTMLButtonElement);
+    const dayBtns = ['png-w1', 'png-m1', 'png-all'].map(
+        (a) => mask.querySelector(`[data-scu-action="${a}"]`) as HTMLButtonElement,
+    );
 
     let items: Awaited<ReturnType<typeof measurePngBackups>>['items'] = [];
     let busy = false;
@@ -438,14 +443,16 @@ function openPngCleanDialog(onDone: () => void): void {
         if (busy) {
             return;
         }
-        const days = action === 'png-d1' ? 1 : action === 'png-d3' ? 3 : action === 'png-d7' ? 7 : 0;
-        if (!days) {
+        const DAY = 24 * 60 * 60 * 1000;
+        // days=0 表示全部（不按时间筛）
+        const days = action === 'png-w1' ? 7 : action === 'png-m1' ? 30 : action === 'png-all' ? 0 : -1;
+        if (days < 0) {
             return;
         }
-        const cutoff = Date.now() - days * 24 * 60 * 60 * 1000;
+        const cutoff = days ? Date.now() - days * DAY : Infinity;
         const targets = items.filter((it) => it.stamp < cutoff);
         if (!targets.length) {
-            statsEl.textContent = `没有超过 ${days} 天的 png 备份。`;
+            statsEl.textContent = days ? `没有超过 ${days} 天的 png 备份。` : '当前没有 png 备份。';
             return;
         }
         busy = true;
@@ -459,7 +466,8 @@ function openPngCleanDialog(onDone: () => void): void {
                 items = items.filter((it) => it.stamp >= cutoff);
                 // 上面只按「超过该天数」删过一次；刷新剩余统计
                 const rest = items.length;
-                statsEl.textContent = `已删除 ${deleted} 张（超过 ${days} 天），剩余 ${rest} 张。`;
+                const label = days ? `超过 ${days} 天` : '全部';
+                statsEl.textContent = `已删除 ${deleted} 张（${label}），剩余 ${rest} 张。`;
                 toast(`已清理 ${deleted} 张 png 备份`);
                 onDone();
             } catch (err) {
@@ -698,10 +706,16 @@ async function renderCurrentPage(container: HTMLElement): Promise<void> {
     const cells: string[] = [];
     // 命中缓存的缩略图直接把 <img> 拼进 HTML，一次 replaceChildren 原子替换 → 翻页零间隙，不闪白。
     // 未命中的先留空占位，再异步补图。
-    const delBtn = (idx: number): string =>
-        getSettings().showDeleteBtn
-            ? `<button class="scu-gallery-del" data-scu-action="gallery-delete" data-scu-gallery-idx="${idx}" title="删除这张图">${CLOSE_ICON}</button>`
-            : '';
+    const cellBtn = (idx: number): string => {
+        const mode = getSettings().galleryActionBtn;
+        if (mode === 'delete') {
+            return `<button class="scu-gallery-del" data-scu-action="gallery-delete" data-scu-gallery-idx="${idx}" title="删除这张图">${CLOSE_ICON}</button>`;
+        }
+        if (mode === 'download') {
+            return `<button class="scu-gallery-del scu-gallery-dl" data-scu-action="gallery-download" data-scu-gallery-idx="${idx}" title="下载这张图">${DOWNLOAD_ICON}</button>`;
+        }
+        return '';
+    };
     const pending: { idx: number; it: GalleryItem }[] = [];
     pageItems.forEach((it, i) => {
         const idx = start + i;
@@ -711,7 +725,7 @@ async function renderCurrentPage(container: HTMLElement): Promise<void> {
             <div class="scu-gallery-cell" data-scu-gallery-idx="${idx}">
                 <div class="scu-gallery-thumb" data-scu-role="thumb">
                     <img class="scu-gallery-img" src="${cached}" alt="" data-scu-gallery-img="${idx}">
-                    ${delBtn(idx)}
+                    ${cellBtn(idx)}
                 </div>
             </div>
         `);
@@ -721,7 +735,7 @@ async function renderCurrentPage(container: HTMLElement): Promise<void> {
         cells.push(`
             <div class="scu-gallery-cell" data-scu-gallery-idx="${idx}">
                 <div class="scu-gallery-thumb" data-scu-role="thumb">
-                    ${delBtn(idx)}
+                    ${cellBtn(idx)}
                 </div>
             </div>
         `);
@@ -855,6 +869,19 @@ function bindGalleryActions(
             void deleteItem(it, () => refreshCurrentGrid(), getSettings().confirmDelete);
             return;
         }
+        if (action === 'gallery-download') {
+            // 阻止冒泡到缩略图，避免下载又打开大图
+            ev.stopPropagation();
+            const idx = parseInt(el.dataset.scuGalleryIdx ?? '-1', 10);
+            const it = items[idx];
+            if (!it) {
+                return;
+            }
+            void downloadImageWithMeta({ stamp: it.stamp, ext: it.ext, load: () => loadImageBlob(it.stamp, it.ext) }).catch(
+                (err) => console.warn('[scu] 下载图片失败:', err),
+            );
+            return;
+        }
         if (action === 'gallery-prev') {
             ev.stopPropagation();
             if (currentPage > 0) {
@@ -944,10 +971,11 @@ function bindGalleryActions(
 
     root.addEventListener('change', (ev) => {
         const el = ev.target as HTMLElement;
-        if (el.dataset.scuSetting === 'showDeleteBtn' && el instanceof HTMLInputElement) {
+        if (el.dataset.scuSetting === 'galleryActionBtn' && el instanceof HTMLSelectElement) {
             ev.stopPropagation();
             const s = getSettings();
-            s.showDeleteBtn = el.checked;
+            const v = el.value;
+            s.galleryActionBtn = v === 'none' || v === 'download' ? v : 'delete';
             saveSettings(s);
             refreshPage();
             return;
@@ -1060,14 +1088,19 @@ export function deleteConfirmToggleHtml(): string {
     `;
 }
 
-/** 图库「显示删除按钮」开关 HTML（同删除前确认样式）。 */
-function showDeleteToggleHtml(): string {
+/** 图库右下角按钮模式下拉框：【不显示按钮】【显示删除按钮】【显示下载按钮】。 */
+function galleryActionSelectHtml(): string {
+    const cur = getSettings().galleryActionBtn;
+    const opt = (v: string, label: string): string =>
+        `<option value="${v}"${cur === v ? ' selected' : ''}>${label}</option>`;
     return `
-        <label class="scu-gallery-confirm" data-scu-action="gallery-confirm-label" title="每张图右下角是否显示删除按钮">
-            <input type="checkbox" data-scu-setting="showDeleteBtn" ${getSettings().showDeleteBtn ? 'checked' : ''}>
-            <span class="scu-lora-switch-track"><span class="scu-lora-switch-knob"></span></span>
-            <span class="scu-gallery-confirm-text">显示删除按钮</span>
-        </label>
+        <span class="scu-gallery-action-field" title="每张图右下角显示什么按钮">
+            <select class="scu-input scu-gallery-action-select" data-scu-setting="galleryActionBtn">
+                ${opt('none', '不显示按钮')}
+                ${opt('delete', '显示删除按钮')}
+                ${opt('download', '显示下载按钮')}
+            </select>
+        </span>
     `;
 }
 
@@ -1205,9 +1238,8 @@ export function galleryToolbarHtml(): string {
                     <button class="scu-btn scu-gallery-rebuild" data-scu-action="rebuild-index" title="把目录里未入索引的图补登记">${REBUILD_ICON}<span>重建索引</span></button>
                     <button class="scu-btn scu-gallery-cleanpng" data-scu-action="clean-png" title="清理原始 png 备份存档">${CLEAN_PNG_ICON}<span>清理PNG备份</span></button>
                     ${deleteConfirmToggleHtml()}
-                    ${showDeleteToggleHtml()}
                     ${downloadMetaToggleHtml()}
-                    <button class="scu-btn scu-gallery-appearance-btn${appearanceOpen ? ' scu-open' : ''}" data-scu-action="gallery-appearance-toggle" title="调整图库显示">${APPEARANCE_ICON}<span>显示</span></button>
+                    <button class="scu-btn scu-gallery-appearance-btn${appearanceOpen ? ' scu-open' : ''}" data-scu-action="gallery-appearance-toggle" title="调整图库外观">${APPEARANCE_ICON}<span>外观</span></button>
                 </div>
                 <div class="scu-gallery-more-row scu-gallery-appearance"${appearanceOpen ? '' : ' style="display:none"'}>
                     <label class="scu-gallery-num-field">每页显示
@@ -1226,6 +1258,7 @@ export function galleryToolbarHtml(): string {
                         <input class="scu-input scu-input-num scu-gallery-jump scu-no-spin" type="number" min="0" max="40" data-scu-role="gallery-radius">
                         <span>px</span>
                     </label>
+                    ${galleryActionSelectHtml()}
                 </div>
                 <div class="scu-gallery-more-row scu-gallery-filter-head">
                     <button class="scu-btn scu-btn-icon scu-gallery-filter-btn${hasFilter ? ' scu-gallery-filter-active' : ''}" data-scu-action="gallery-filter-toggle" title="分类搜索">${SEARCH_ICON}</button>

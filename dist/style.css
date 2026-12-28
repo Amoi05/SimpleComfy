@@ -1321,8 +1321,14 @@
     text-align: center;
 }
 
-/* 数字输入框去掉上下加减箭头（含聚焦态），宽度按 0.95 这样的值刚好放下 */
+/* 数字输入框去掉上下加减箭头（含 hover / focus 态），宽度按 0.95 这样的值刚好放下 */
 .scu-no-spin {
+    -moz-appearance: textfield;
+    appearance: textfield;
+}
+
+.scu-no-spin:hover,
+.scu-no-spin:focus {
     -moz-appearance: textfield;
     appearance: textfield;
 }
@@ -1331,6 +1337,7 @@
 .scu-no-spin::-webkit-inner-spin-button {
     -webkit-appearance: none;
     appearance: none;
+    display: none;
     margin: 0;
 }
 
@@ -2402,6 +2409,21 @@
     transform: translateX(10px);
 }
 
+/* 图库「右下角按钮」下拉框：沿用 .scu-input 的配色，尺寸跟分类搜索的 select 一致 */
+.scu-gallery-action-field {
+    display: inline-flex;
+    align-items: center;
+    height: 28px;
+}
+
+.scu-gallery-action-select {
+    width: auto;
+    height: 28px;
+    padding: 0 4px;
+    font-size: 12px;
+    line-height: 26px;
+}
+
 .scu-gallery-grid {
     display: grid;
     /* 列宽 = 缩略图最大尺寸、间距 = 网格间距（都来自容器上的 CSS 变量，JS 写入），格子仍 1:1 */
@@ -2472,6 +2494,17 @@
 .scu-gallery-del:hover {
     background: linear-gradient(315deg, rgba(160, 30, 30, 0.85) 0%, rgba(160, 30, 30, 0.6) 50%, transparent 50%);
     color: #fff;
+}
+
+/* 下载按钮：位置/尺寸/三角底沿用 .scu-gallery-del，悬停改蓝绿，图标稍大一点（和删除的 x 视觉重量对齐） */
+.scu-gallery-dl:hover {
+    background: linear-gradient(315deg, rgba(30, 110, 160, 0.85) 0%, rgba(30, 110, 160, 0.6) 50%, transparent 50%);
+    color: #fff;
+}
+
+.scu-gallery-dl svg {
+    width: 13px;
+    height: 13px;
 }
 
 /* 删除前确认勾选框 */

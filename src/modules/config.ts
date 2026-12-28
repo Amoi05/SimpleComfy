@@ -36,6 +36,9 @@ export interface WorkflowConfig {
 /** 正文里「还没出图」的提示词卡片外观。 */
 export type PromptCardStyle = 'full' | 'compact' | 'button';
 
+/** 图库格子右下角的按钮模式。 */
+export type GalleryActionBtn = 'none' | 'delete' | 'download';
+
 /** 插件全局配置。 */
 export interface ScuSettings {
     /** ComfyUI 地址。 */
@@ -52,8 +55,8 @@ export interface ScuSettings {
     defaultHeight: number;
     /** 图库删除前是否弹确认框，默认 true。 */
     confirmDelete: boolean;
-    /** 图库每张图右下角是否显示删除按钮，默认 true（取消勾选后只能看、不能删）。 */
-    showDeleteBtn: boolean;
+    /** 图库每张图右下角显示的按钮：none=不显示，delete=删除按钮，download=下载按钮。 */
+    galleryActionBtn: GalleryActionBtn;
     /** 删除正文中提示词时是否弹确认框，默认 true。 */
     confirmDeletePrompt: boolean;
     /** 下载图片时是否连带下载提示词 md，默认 false（不勾选只下图片本体）。 */
@@ -74,7 +77,7 @@ export interface ScuSettings {
 const NAMESPACE = 'SimpleComfy';
 
 /** 插件版本，与 manifest.json 的 version 保持一致，显示在设置面板标签栏右侧。 */
-export const PLUGIN_VERSION = '0.2.1';
+export const PLUGIN_VERSION = '0.2.2';
 
 /** 工作流定义的内存缓存（启动时从 store 载入；null 表示还没载入）。 */
 let workflowsCache: WorkflowConfig[] | null = null;
@@ -91,7 +94,7 @@ function defaults(): ScuSettings {
         defaultWidth: 1024,
         defaultHeight: 1024,
         confirmDelete: true,
-        showDeleteBtn: true,
+        galleryActionBtn: 'delete',
         confirmDeletePrompt: true,
         downloadMetaMd: false,
         promptCardStyle: 'full',
@@ -118,7 +121,10 @@ export function getSettings(): ScuSettings {
             defaultWidth: typeof raw.defaultWidth === 'number' && raw.defaultWidth > 0 ? raw.defaultWidth : d.defaultWidth,
             defaultHeight: typeof raw.defaultHeight === 'number' && raw.defaultHeight > 0 ? raw.defaultHeight : d.defaultHeight,
             confirmDelete: typeof raw.confirmDelete === 'boolean' ? raw.confirmDelete : d.confirmDelete,
-            showDeleteBtn: typeof raw.showDeleteBtn === 'boolean' ? raw.showDeleteBtn : d.showDeleteBtn,
+            galleryActionBtn:
+                raw.galleryActionBtn === 'none' || raw.galleryActionBtn === 'download' || raw.galleryActionBtn === 'delete'
+                    ? raw.galleryActionBtn
+                    : d.galleryActionBtn,
             confirmDeletePrompt: typeof raw.confirmDeletePrompt === 'boolean' ? raw.confirmDeletePrompt : d.confirmDeletePrompt,
             downloadMetaMd: typeof raw.downloadMetaMd === 'boolean' ? raw.downloadMetaMd : d.downloadMetaMd,
             promptCardStyle:
