@@ -73,11 +73,8 @@ root.addEventListener('click', (e) => {
   - Actions 跑完90s左右才看得到 `main` 更新。
 
 ### 手动同步 GitHub
-- **把本地改动推上去**（日常最常用）：`git push origin dev`。推完 Actions 自动同步 main，等约 90s 即可。
-- **拉取远程最新**（换机器/多端时）：`git pull`（当前在 dev）。
-- **不想改代码、只想重跑一次同步 main**：GitHub 仓库页 → `Actions` → 左侧 `Sync dist to main` → 右上 `Run workflow` → 选 `dev` 分支执行。
-- **完全手动把 dist 挪到 main**（跳过 Actions，一般不用）：本地 `npm run build` 后把 `dist/` + `manifest.json` + `readme.md` 复制到 main 分支提交推送。
-- 手动操作前先 `git status` 看有无未提交改动；推送属危险操作，按上方约定先报备。
+- **推送本地更新**：`git push origin dev`。推完 Actions 自动同步 main，等约 90s 即可。
+- **拉取远程更新**：`git pull`（当前在 dev）。
 
 ## 不越权
 - 用户说「给方案」就只给方案，别直接改。
