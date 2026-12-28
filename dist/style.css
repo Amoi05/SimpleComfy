@@ -1,0 +1,2929 @@
+/*
+ * SimpleComfy 样式（scu- 前缀）。
+ * 由 webpack 抽取为 dist/style.css，通过 manifest.json 的 css 字段加载。
+ * 配色统一取酒馆主题变量，自动跟随深浅色主题。
+ */
+
+/* ============ 通用面板 ============ */
+.scu-panel {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: 460px;
+    max-width: calc(100vw - 24px);
+    max-height: calc(100vh - 96px);
+    display: flex;
+    flex-direction: column;
+    background: var(--SmartThemeBlurTintColor, #1e1e1e);
+    color: var(--SmartThemeBodyColor, #ddd);
+    border: 1px solid var(--SmartThemeEmColor, #555);
+    border-radius: 10px;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+    overflow: hidden;
+    font-size: 13px;
+    z-index: 2000001;
+}
+
+.scu-param-panel {
+    width: 560px;
+}
+
+/* ============ 工作流参数面板 ============ */
+.scu-param-target {
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--SmartThemeEmColor, #555);
+    flex: 0 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.scu-placeholder-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: nowrap;
+    white-space: nowrap;
+    overflow-x: auto;
+    padding-bottom: 2px;
+}
+
+.scu-placeholder-btn {
+    padding: 2px 7px;
+    border: 1px solid var(--SmartThemeEmColor, #555);
+    border-radius: 4px;
+    font-family: ui-monospace, Consolas, monospace;
+    font-size: 11px;
+    line-height: 1.5;
+    color: var(--SmartThemeBodyColor, #ddd);
+    background: var(--SmartThemeBlurTintColor, rgba(0, 0, 0, 0.3));
+    cursor: pointer;
+    user-select: none;
+    white-space: nowrap;
+    flex: 0 0 auto;
+    transition: color 0.15s, border-color 0.15s;
+}
+
+.scu-placeholder-btn:hover {
+    color: var(--SmartThemeQuoteColor, #c9a);
+    border-color: var(--SmartThemeQuoteColor, #c9a);
+}
+
+.scu-placeholder-btn:active {
+    transform: translateY(1px);
+}
+
+.scu-param-group {
+    margin-bottom: 8px;
+    border: 1px solid var(--SmartThemeEmColor, #555);
+    border-radius: 6px;
+    overflow: hidden;
+}
+
+.scu-param-group-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 8px;
+    cursor: pointer;
+    background: rgba(0, 0, 0, 0.2);
+    font-size: 12px;
+    user-select: none;
+}
+
+.scu-param-node-id {
+    color: var(--SmartThemeQuoteColor, #c9a);
+    font-weight: 600;
+    min-width: 26px;
+}
+
+.scu-param-node-title {
+    color: var(--SmartThemeBodyColor, #ddd);
+}
+
+.scu-param-group-body {
+    padding: 6px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+
+.scu-param-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+}
+
+.scu-param-key {
+    flex: 0 0 118px;
+    color: var(--SmartThemeEmColor, #aaa);
+    font-size: 11px;
+    padding-top: 5px;
+    word-break: break-all;
+}
+
+.scu-param-ctrl {
+    flex: 1 1 auto;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+
+.scu-param-ctrl .scu-input {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.scu-param-row.scu-param-random .scu-param-key {
+    color: var(--SmartThemeQuoteColor, #c9a);
+}
+
+/* lora 加载节点里的参数：外观同普通输入框，仅置灰不可改 */
+.scu-param-row.scu-param-ro .scu-param-key {
+    color: var(--SmartThemeEmColor, #999);
+}
+
+.scu-input-ro {
+    color: var(--SmartThemeEmColor, #999);
+    opacity: 0.75;
+    cursor: default;
+}
+
+.scu-param-readonly-tag {
+    flex: 0 0 auto;
+    font-size: 10px;
+    line-height: 1;
+    padding: 2px 5px;
+    border-radius: 3px;
+    color: var(--SmartThemeQuoteColor, #c9a);
+    border: 1px solid var(--SmartThemeQuoteColor, #c9a);
+    opacity: 0.85;
+    white-space: nowrap;
+    cursor: default;
+}
+
+/* ============ 可用模型目录折叠项 ============ */
+.scu-catalog-body {
+    gap: 8px;
+}
+
+.scu-catalog-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.scu-catalog-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.scu-catalog-label {
+    flex: 0 0 46px;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--SmartThemeQuoteColor, #c9a);
+    white-space: nowrap;
+}
+
+.scu-catalog-select {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: 12px;
+    padding: 3px 6px;
+}
+
+.scu-catalog-copy {
+    flex: 0 0 auto;
+    padding: 3px;
+    opacity: 0.7;
+}
+
+.scu-catalog-copy:hover {
+    opacity: 1;
+    color: var(--SmartThemeQuoteColor, #c9a);
+}
+
+.scu-catalog-copy:disabled {
+    opacity: 0.3;
+    cursor: default;
+}
+
+.scu-textarea {
+    resize: vertical;
+    font-family: inherit;
+}
+
+.scu-btn-mini {
+    padding: 2px 6px;
+    font-size: 11px;
+    white-space: nowrap;
+}
+
+.scu-checkbox {
+    accent-color: var(--SmartThemeQuoteColor, #c9a);
+}
+
+.scu-x {
+    color: var(--SmartThemeEmColor, #aaa);
+    font-size: 12px;
+}
+
+.scu-rand-toggle {
+    flex: 0 0 auto;
+    padding-top: 5px;
+    cursor: pointer;
+    user-select: none;
+}
+
+.scu-row-tight {
+    flex-wrap: nowrap;
+    gap: 6px;
+}
+
+.scu-row-tight .scu-input {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.scu-btn:disabled,
+.scu-btn:disabled:hover {
+    opacity: 0.4;
+    cursor: not-allowed;
+    filter: none;
+}
+
+/* lora 在服务器上不存在时置红 */
+.scu-lora-selected-item.scu-lora-missing {
+    background: rgba(192, 57, 43, 0.12);
+}
+
+.scu-lora-missing-tag {
+    display: inline-block;
+    color: var(--ScuErrorColor, #e74c3c);
+    font-size: 10px;
+    line-height: 1.4;
+    /* em 相对自身字号算，不会把行高撑出容器被裁掉 */
+    vertical-align: 0.08em;
+    border: 1px solid currentColor;
+    border-radius: 3px;
+    padding: 0 3px;
+    margin-left: 4px;
+}
+
+.scu-panel-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--SmartThemeEmColor, #555);
+    flex: 0 0 auto;
+}
+
+.scu-panel-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-weight: 600;
+    color: var(--SmartThemeBodyColor, #ddd);
+}
+
+.scu-panel-body {
+    padding: 8px 12px;
+    overflow-y: auto;
+    flex: 1 1 auto;
+}
+
+/* ============ 标签栏 ============ */
+.scu-tab-bar {
+    display: flex;
+    gap: 2px;
+    padding: 0 8px;
+    border-bottom: 1px solid var(--SmartThemeEmColor, #555);
+    flex: 0 0 auto;
+    overflow-x: auto;
+}
+
+.scu-tab {
+    padding: 7px 12px;
+    font-size: 13px;
+    cursor: pointer;
+    color: var(--SmartThemeEmColor, #aaa);
+    border-bottom: 2px solid transparent;
+    white-space: nowrap;
+    user-select: none;
+}
+
+.scu-tab:hover {
+    color: var(--SmartThemeBodyColor, #ddd);
+}
+
+.scu-tab-active {
+    color: var(--SmartThemeQuoteColor, #c9a);
+    border-bottom-color: var(--SmartThemeQuoteColor, #c9a);
+}
+
+/* 「排队」标签右下角的 5px 小红点：有排队/生成中任务时显示 */
+.scu-tab[data-scu-tab='queue'] {
+    position: relative;
+}
+
+.scu-tab.scu-tab-has-dot::after {
+    content: '';
+    position: absolute;
+    right: 3px;
+    bottom: 3px;
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: #e5484d;
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.25);
+    pointer-events: none;
+}
+
+/* 「背景」图标右下角的队列徽标：红底白字，显示排队+生成总数 */
+#backgrounds-drawer-toggle .drawer-icon.scu-has-badge {
+    position: relative;
+}
+
+#backgrounds-drawer-toggle .scu-bg-badge {
+    position: absolute;
+    right: -8px;
+    bottom: -5px;
+    min-width: 10px;
+    height: 10px;
+    padding: 0 3px;
+    border-radius: 999px;
+    background: #d33;
+    color: #fff;
+    font-size: 6px;
+    line-height: 11px;
+    text-align: center;
+    box-sizing: border-box;
+    pointer-events: none;
+    z-index: 2;
+}
+
+.scu-tab-pane {
+    min-height: 0;
+}
+
+/* ============ 排队页 ============ */
+.scu-queue-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+}
+
+.scu-queue-section {
+    margin-bottom: 12px;
+}
+
+.scu-queue-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 8px;
+    font-size: 12px;
+    border-radius: 6px;
+    border-left: 3px solid transparent;
+    background: rgba(255, 255, 255, 0.03);
+    margin-bottom: 4px;
+    min-width: 0;
+}
+
+.scu-queue-queued {
+    border-left-color: var(--SmartThemeEmColor, #888);
+}
+
+.scu-queue-running {
+    border-left-color: var(--SmartThemeQuoteColor, #c9a);
+}
+
+.scu-queue-done {
+    border-left-color: #4caf50;
+    opacity: 0.8;
+}
+
+.scu-queue-failed {
+    border-left-color: #e05c5c;
+}
+
+.scu-queue-canceled {
+    opacity: 0.55;
+}
+
+.scu-queue-status {
+    flex: 0 0 auto;
+    font-weight: 600;
+    color: var(--SmartThemeBodyColor, #ddd);
+}
+
+.scu-queue-prompt {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--SmartThemeEmColor, #aaa);
+}
+
+.scu-queue-row .scu-err {
+    color: #e05c5c;
+}
+
+/* 已结束任务的耗时标注 */
+.scu-queue-elapsed {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    color: var(--SmartThemeEmColor, #999);
+}
+
+/* ============ 日志柱形图 ============ */
+.scu-chart-panel {
+    padding-top: 6px;
+    position: relative;
+}
+
+/* 图表顶栏：左边热力图翻年，右边切换图标，同一行 */
+.scu-chart-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 0 4px 6px;
+    min-height: 26px;
+}
+
+/* 柱形图模式：切换图标悬浮到图表右上角，顶栏只留年份，柱子从更高的位置起画 */
+.scu-chart-panel-bar .scu-chart-top {
+    padding-bottom: 2px;
+    min-height: 0;
+}
+
+.scu-chart-panel-bar .scu-chart-switch {
+    position: absolute;
+    top: 0;
+    right: 0;
+    z-index: 2;
+    gap: 2px;
+}
+
+.scu-chart-panel-bar .scu-chart-switch-btn {
+    padding: 2px;
+    background: var(--SmartThemeBlurTintColor, #fff);
+    border-radius: 4px;
+}
+
+.scu-chart-panel-bar .scu-chart-switch-btn svg {
+    width: 16px;
+    height: 16px;
+}
+
+.scu-chart-head-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: 0 1 auto;
+    min-width: 0;
+}
+
+.scu-chart-switch {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-left: auto;
+    flex: 0 0 auto;
+}
+
+/* 切换图标：无背景无边框 */
+.scu-chart-switch-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 4px;
+    background: none;
+    border: none;
+    cursor: pointer;
+    color: var(--SmartThemeEmColor, #aaa);
+    opacity: 0.55;
+    line-height: 0;
+}
+
+.scu-chart-switch-btn svg {
+    width: 18px;
+    height: 18px;
+}
+
+.scu-chart-switch-btn:hover {
+    opacity: 0.85;
+}
+
+.scu-chart-switch-active {
+    opacity: 1;
+    color: var(--SmartThemeQuoteColor, #c9a);
+}
+
+.scu-chart-wrap {
+    padding: 8px 4px 0;
+}
+
+.scu-chart-bars {
+    display: flex;
+    align-items: flex-end;
+    gap: 6px;
+    /* 选中项的黄色星星图案（mask 上色，跟主题无关） */
+    --scu-star-mask: url("data:image/svg+xml;utf8,<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><path d=\"M12 2.6l2.9 6.1 6.7.9-4.9 4.6 1.2 6.6L12 17.6l-5.9 3.2 1.2-6.6-4.9-4.6 6.7-.9z\"/></svg>");
+    /* 整个图表固定高度；每列 = 年份行 + 柱区(伸缩) + 底部日期行 */
+    height: var(--scu-bar-total-h, 132px);
+    overflow-x: auto;
+    padding-bottom: 2px;
+    padding-right: 4px;
+}
+
+/* 柱形图模式切换图标悬浮在右上角，图末尾垫一块空白，免得最后一根柱子被图标压住 */
+.scu-chart-panel-bar .scu-bar-col:last-child {
+    margin-right: 44px;
+}
+
+.scu-bar-col {
+    --scu-bar-grow-h: 108px;
+    --scu-bar-day-h: 12px;
+    flex: 0 0 auto;
+    width: 34px;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 2px;
+    position: relative;
+    border-radius: 3px;
+    cursor: pointer;
+}
+
+/* 柱子区：数字贴柱顶，stack 按占比从底部生长 */
+.scu-bar-grow {
+    /* flex:1 吃掉「整列高度 − 年份行 − 日期行」的剩余空间，日期/年份换行也不会挤到柱子 */
+    flex: 1 1 auto;
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    align-items: center;
+    overflow: hidden;
+    min-height: 0;
+    border-radius: 3px;
+    position: relative;
+}
+
+/* 选中项在柱区顶部放一颗黄色星星，不动柱子本体（outline 框柱子容易看成框了空白） */
+.scu-bar-col-active .scu-bar-grow::before {
+    content: '';
+    position: absolute;
+    top: 2px;
+    left: 50%;
+    width: 12px;
+    height: 12px;
+    margin-left: -6px;
+    background-color: #f5c518;
+    -webkit-mask: var(--scu-star-mask) center / 12px 12px no-repeat;
+    mask: var(--scu-star-mask) center / 12px 12px no-repeat;
+    pointer-events: none;
+}
+
+.scu-bar-col {
+    --scu-bar-day-h: 12px;
+    flex: 0 0 auto;
+    width: 34px;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 2px;
+    position: relative;
+    border-radius: 3px;
+    cursor: pointer;
+}
+
+/* 年份标签占柱列顶部一行，不与柱顶数字和星星重叠 */
+.scu-bar-year-label {
+    font-size: 9px;
+    line-height: 1;
+    color: var(--SmartThemeEmColor, #aaa);
+    pointer-events: none;
+    white-space: nowrap;
+    flex: 0 0 auto;
+}
+
+.scu-bar-stack {
+    width: 100%;
+    /* 1 张的柱子也有 2px；高亮时描边+offset 各占 1px，留 6px 保证框不会压到上面的数字 */
+    min-height: 6px;
+    display: flex;
+    flex-direction: column-reverse;
+    border-radius: 3px 3px 0 0;
+    overflow: hidden;
+    flex: 0 0 auto;
+}
+
+/* 跨年份分隔线：只画在柱子那排，不延伸到日期标签 */
+.scu-bar-stack-year {
+    border-left: 1px solid rgba(169, 169, 169, 0.45);
+}
+
+.scu-bar-seg {
+    width: 100%;
+}
+
+.scu-bar-total {
+    font-size: 10px;
+    color: var(--SmartThemeEmColor, #aaa);
+    line-height: 1;
+    padding-bottom: 1px;
+}
+
+.scu-bar-day {
+    flex: 0 0 auto;
+    font-size: 10px;
+    color: var(--SmartThemeEmColor, #aaa);
+    white-space: nowrap;
+    line-height: 1;
+    padding-bottom: 2px;
+}
+
+/* 热力图头部（在 scu-chart-top 左侧，与切换图标同行） */
+.scu-heat-year {
+    font-size: 12px;
+    color: var(--SmartThemeBodyColor, #ddd);
+    font-variant-numeric: tabular-nums;
+    min-width: 44px;
+    text-align: center;
+}
+
+/* ---- 热力图（GitHub 年度贡献图）---- */
+.scu-heat-wrap {
+    --scu-heat-rgb: 52, 138, 9;
+    padding: 4px 4px 2px;
+    overflow-x: auto;
+}
+
+.scu-heat-body {
+    display: flex;
+    gap: 4px;
+    /* 内容不超宽时整体居中；超宽时 body 撑到内容宽度，左右 margin auto 归零，由外层横向滚动 */
+    width: max-content;
+    margin: 0 auto;
+}
+
+.scu-heat-days {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding-top: 14px;
+    flex: 0 0 auto;
+}
+
+.scu-heat-day-label {
+    height: 12px;
+    line-height: 12px;
+    font-size: 9px;
+    color: var(--SmartThemeEmColor, #aaa);
+    text-align: right;
+}
+
+.scu-heat-grid-wrap {
+    flex: 0 0 auto;
+}
+
+.scu-heat-months {
+    display: flex;
+    gap: 2px;
+    height: 12px;
+    margin-bottom: 2px;
+}
+
+.scu-heat-month-label {
+    flex: 0 0 auto;
+    width: 12px;
+    font-size: 9px;
+    line-height: 12px;
+    color: var(--SmartThemeEmColor, #aaa);
+    white-space: nowrap;
+    overflow: visible;
+}
+
+.scu-heat-grid {
+    display: flex;
+    gap: 2px;
+}
+
+.scu-heat-col {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    flex: 0 0 auto;
+}
+
+.scu-heat-cell {
+    width: 12px;
+    height: 12px;
+    border-radius: 2px;
+    background: rgba(127, 127, 127, 0.12);
+    cursor: pointer;
+}
+
+.scu-heat-cell:hover {
+    outline: 1px solid var(--SmartThemeQuoteColor, #c9a);
+}
+
+.scu-heat-cell-out {
+    background: transparent;
+    cursor: default;
+}
+
+.scu-heat-cell-out:hover {
+    outline: none;
+}
+
+.scu-heat-cell-active {
+    outline: 2px solid var(--SmartThemeQuoteColor, #c9a);
+}
+
+.scu-panel-footer {
+    padding: 8px 12px;
+    border-top: 1px solid var(--SmartThemeEmColor, #555);
+    flex: 0 0 auto;
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+}
+
+/* ============ 区块 ============ */
+.scu-section {
+    margin-bottom: 12px;
+}
+
+.scu-section-title {
+    font-weight: 600;
+    color: var(--SmartThemeQuoteColor, #c9a);
+    margin-bottom: 6px;
+    font-size: 12px;
+}
+
+.scu-section-body {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.scu-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.scu-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.scu-label {
+    color: var(--SmartThemeEmColor, #aaa);
+    font-size: 12px;
+    min-width: 64px;
+}
+
+.scu-mini-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 11px;
+    color: var(--SmartThemeEmColor, #aaa);
+}
+
+/* ============ 控件 ============ */
+.scu-input {
+    color: var(--SmartThemeBodyColor, #ddd);
+    /* 固定输入框背景，避免各平台/主题下深浅不一（有的灰色有的无色） */
+    background-color: rgba(165, 165, 165, 0.25);
+    border-radius: 6px;
+    padding: 5px 8px;
+    font-size: 13px;
+    outline: none;
+    width: 100%;
+    box-sizing: border-box;
+}
+
+.scu-input:focus {
+    border-color: var(--SmartThemeQuoteColor, #c9a);
+}
+
+.scu-input-num {
+    width: 72px;
+    flex: 0 0 auto;
+}
+
+.scu-input-num-wide {
+    width: 96px;
+}
+
+.scu-btn {
+    cursor: pointer;
+    color: var(--SmartThemeBodyColor, #ddd);
+    background-color: var(--SmartThemeBlurTintColor, #fff);
+    border: 1px solid var(--SmartThemeEmColor);
+    border-radius: 6px;
+    padding: 5px 10px;
+    font-size: 12px;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.scu-btn:hover {
+    color: var(--SmartThemeQuoteColor, #555);
+}
+
+.scu-btn-primary {
+    background: var(--SmartThemeQuoteColor, #c9a);
+    color: #111;
+    border-color: transparent;
+    font-weight: 600;
+}
+
+/* 实心红底 + 白字（着重危险操作，如「取消全部」）：底色与字色相反 */
+.scu-btn-danger {
+    background: var(--SmartThemeQuoteColor);
+    color: #fff;
+    border-color: transparent;
+}
+
+.scu-btn-danger:hover {
+    background: var(--SmartThemeBodyColor);
+    color: #fff;
+}
+
+.scu-btn-icon {
+    padding: 4px;
+    line-height: 0;
+    background: transparent;
+    border-color: transparent;
+}
+
+.scu-radio {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 12px;
+    cursor: pointer;
+    color: var(--SmartThemeBodyColor, #ddd);
+}
+
+.scu-hint {
+    font-size: 11px;
+    color: var(--SmartThemeEmColor, #aaa);
+}
+
+.scu-ok {
+    color: #5c5;
+}
+
+.scu-err {
+    color: #e66;
+}
+
+.scu-warn {
+    padding: 6px 12px;
+    font-size: 12px;
+    color: #e6b450;
+    background: rgba(230, 180, 80, 0.1);
+    border-bottom: 1px solid rgba(230, 180, 80, 0.3);
+}
+
+.scu-empty {
+    font-size: 12px;
+    color: var(--SmartThemeEmColor, #888);
+    padding: 16px 8px;
+    text-align: center;
+}
+
+.scu-version {
+    font-size: 10px;
+    color: var(--SmartThemeEmColor, #777);
+    text-align: right;
+    padding-top: 8px;
+    opacity: 0.7;
+}
+
+/* ============ 接管「背景」抽屉（backgrounds-button） ============ */
+
+/* 背景抽屉内容作为 flex 容器：两个视图各占满，内部各自滚动 */
+#Backgrounds[data-scu-embedded='1'] {
+    overflow: hidden;
+}
+
+.scu-settings-view,
+.scu-bg-view {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+}
+
+/* 背景视图顶部「返回设置」按钮 */
+.scu-bg-back {
+    align-self: flex-start;
+    margin: 0 0 8px;
+    flex: 0 0 auto;
+}
+
+/* 内嵌到抽屉里的设置面板：取消浮动定位，铺满抽屉 */
+.scu-panel.scu-panel-embedded {
+    position: static;
+    top: auto;
+    left: auto;
+    transform: none;
+    width: 100%;
+    max-width: none;
+    max-height: none;
+    flex: 1 1 auto;
+    min-height: 0;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+    background: transparent;
+    z-index: auto;
+}
+
+/* 内嵌面板的关闭按钮位改成「背景」按钮，复用原 scu-tab-close 位置 */
+.scu-tab-bg {
+    flex: 0 0 auto;
+    margin-left: 4px;
+    font-size: 12px;
+}
+
+/* 工作流页右下角的版本号 */
+.scu-pane-version {
+    margin-top: 10px;
+    text-align: right;
+    font-size: 11px;
+    color: var(--SmartThemeEmColor, #999);
+    opacity: 0.75;
+    white-space: nowrap;
+}
+
+/* ============ Lora 折叠项（内嵌工作流页） ============ */
+.scu-lora-inline {
+    overflow: hidden;
+}
+
+.scu-lora-inline-summary {
+    display: block;
+    width: 100%;
+    text-align: left;
+    cursor: pointer;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--SmartThemeQuoteColor, #c9a);
+    background: transparent;
+    border: none;
+    border-left: 2px solid var(--SmartThemeEmColor, #444);
+    padding: 2px 6px;
+    user-select: none;
+}
+
+.scu-lora-inline.scu-open > .scu-lora-inline-summary::before {
+    background: var(--SmartThemeQuoteColor, #c9a);
+}
+
+/* 收起时不显示内容（非 open 直接隐藏，避免一开始闪一下） */
+.scu-lora-inline:not(.scu-open) > .scu-lora-inline-mount {
+    display: none;
+}
+
+.scu-lora-inline-mount {
+    padding: 8px 0;
+}
+
+.scu-lora-inline-body {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+/* 已选 / 候选两栏：容器够宽就并排，不够自动换行堆叠 */
+.scu-lora-cols {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: stretch;
+}
+
+.scu-lora-col-sel,
+.scu-lora-col-cand {
+    flex: 1 1 260px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+    min-height: 0;
+}
+
+/* 已选条目：整行可拖动排序 */
+.scu-lora-selected-item {
+    cursor: grab;
+}
+
+.scu-lora-selected-item.scu-lora-dragging {
+    opacity: 0.4;
+}
+
+/* 已选条目里的小缩略图 */
+.scu-lora-sel-thumb {
+    width: 30px;
+    height: 30px;
+}
+
+.scu-lora-section-title {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--SmartThemeQuoteColor, #c9a);
+}
+
+.scu-lora-cand-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 4px;
+}
+
+/* 已选区：全部显示（不折叠加限高），但有最小高度兜底约 7 行，避免内容少时两栏太矮 */
+.scu-lora-inline-body .scu-lora-selected-list {
+    flex: 1 1 auto;
+    min-height: 300px;
+    border: 1px solid var(--SmartThemeEmColor, #444);
+    border-radius: 8px;
+}
+
+/* 候选区：高度跟随已选（flex-basis:0 让候选列表按已选撑出的行高分配，不被自身内容撑高；候选比已选多标题行+搜索，列表自然矮一截） */
+.scu-lora-inline-body .scu-lora-cand-list {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow-y: auto;
+    border: 1px solid var(--SmartThemeEmColor, #444);
+    border-radius: 8px;
+}
+
+/* 已选的启用开关（纯滑块，无文字，放在名字前面） */
+.scu-lora-switch {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    cursor: pointer;
+    user-select: none;
+}
+
+.scu-lora-switch input {
+    position: absolute;
+    opacity: 0;
+    width: 0;
+    height: 0;
+    pointer-events: none;
+}
+
+.scu-lora-switch-track {
+    position: relative;
+    display: block;
+    width: 24px;
+    height: 14px;
+    flex: 0 0 auto;
+    border-radius: 999px;
+    background: color-mix(in srgb, currentColor 32%, transparent);
+    opacity: 0.7;
+    transition: background 0.15s, opacity 0.15s;
+}
+
+.scu-lora-switch-knob {
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--SmartThemeBlurTintColor, #fff);
+    transition: transform 0.15s;
+}
+
+.scu-lora-switch input:checked + .scu-lora-switch-track {
+    background: var(--SmartThemeQuoteColor, #c9a);
+    opacity: 1;
+}
+
+.scu-lora-switch input:checked + .scu-lora-switch-track .scu-lora-switch-knob {
+    transform: translateX(10px);
+}
+
+/* 禁用的 lora 行置灰 */
+.scu-lora-selected-item.scu-lora-off .scu-lora-selected-name {
+    opacity: 0.45;
+    text-decoration: line-through;
+}
+
+/* 让输入框撑满一行剩余宽度 */
+.scu-flex1 {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+/* ============ 扩展设置区 inline-drawer ============ */
+.scu-drawer-desc {
+    margin: 0;
+    font-size: 12px;
+    color: var(--SmartThemeEmColor, #aaa);
+}
+
+.scu-drawer-inner .scu-btn {
+    width: fit-content;
+}
+
+/* ============ Lora 面板 ============ */
+.scu-lora-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--SmartThemeEmColor, #555);
+    flex: 0 0 auto;
+}
+
+.scu-lora-search {
+    flex: 0 0 auto;
+}
+
+.scu-lora-folder {
+    flex: 0 0 auto;
+    margin-top: 4px;
+}
+
+.scu-lora-body {
+    display: flex;
+    gap: 10px;
+    padding: 10px 12px;
+    overflow: hidden;
+    flex: 1 1 auto;
+    min-height: 240px;
+    max-height: calc(100vh - 320px);
+}
+
+.scu-lora-col {
+    flex: 1 1 0;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.scu-lora-col-title {
+    font-size: 12px;
+    color: var(--SmartThemeQuoteColor, #c9a);
+    margin-bottom: 6px;
+    font-weight: 600;
+}
+
+.scu-lora-cand-list,
+.scu-lora-selected-list {
+    flex: 1 1 auto;
+    overflow-y: auto;
+    border: 1px solid var(--SmartThemeEmColor, #444);
+    border-radius: 8px;
+    min-height: 200px;
+}
+
+.scu-lora-cand {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 8px;
+    cursor: pointer;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+    transition: background 0.1s;
+}
+
+.scu-lora-cand:hover {
+    background: rgba(255, 255, 255, 0.07);
+}
+
+.scu-lora-cand-active {
+    background: rgba(120, 160, 255, 0.14);
+}
+
+.scu-lora-thumb {
+    width: 34px;
+    height: 34px;
+    flex: 0 0 auto;
+    border-radius: 5px;
+    overflow: hidden;
+    background: rgba(255, 255, 255, 0.06);
+}
+
+.scu-lora-thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+/* 有图才可点放大；空态（斜纹）不显示手型，避免点了没反应 */
+.scu-lora-thumb:not(.scu-lora-thumb-empty) {
+    cursor: zoom-in;
+}
+
+.scu-lora-cand-info {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.scu-lora-cand-name {
+    font-size: 12px;
+    color: var(--SmartThemeBodyColor, #ddd);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.scu-lora-cand-model {
+    font-size: 10px;
+    color: var(--SmartThemeQuoteColor, #c9a);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.scu-lora-thumb-empty {
+    background: repeating-linear-gradient(
+        45deg,
+        rgba(255, 255, 255, 0.04) 0 4px,
+        transparent 4px 8px
+    );
+}
+
+.scu-lora-cand-trigger {
+    font-size: 10px;
+    color: var(--SmartThemeEmColor, #999);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.scu-lora-cand-toggle {
+    flex: 0 0 auto;
+    width: 20px;
+    text-align: center;
+    color: var(--SmartThemeQuoteColor, #c9a);
+    font-weight: 700;
+}
+
+.scu-lora-selected-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 8px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.scu-lora-selected-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: 12px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.scu-lora-pair {
+    flex: 0 0 auto;
+    width: 64px;
+    padding: 3px 6px;
+    font-size: 11px;
+    text-align: center;
+}
+
+/* 数字输入框去掉上下加减箭头（含聚焦态），宽度按 0.95 这样的值刚好放下 */
+.scu-no-spin {
+    -moz-appearance: textfield;
+    appearance: textfield;
+}
+
+.scu-no-spin::-webkit-outer-spin-button,
+.scu-no-spin::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    appearance: none;
+    margin: 0;
+}
+
+/* ---- 正文图片槽 ---- */
+
+.scu-img-slot {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 8px 0;
+    font-size: 13px;
+}
+
+/* 未出图：卡片样式，提示词全文显示 */
+.scu-img-slot.scu-img-empty {
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: var(--SmartThemeBlurTintColor);
+    box-shadow: 0 0 2px var(--SmartThemeBorderColor, rgba(255, 255, 255, 0.12));
+}
+
+.scu-img-empty-body {
+    position: relative;
+}
+
+/* ---- 删除正文提示词的小 x 按钮（灰底白 x） ---- */
+.scu-remove-mark {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 10px;
+    height: 10px;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: rgba(162,162,162,0.5);
+    color: #fff;
+    cursor: pointer;
+    transition: background 0.15s, color 0.15s;
+}
+
+.scu-remove-mark svg {
+    width: 7px;
+    height: 7px;
+}
+
+.scu-remove-mark:hover {
+    background: rgba(230, 90, 90, 0.9);
+    color: #fff;
+}
+
+/* full / compact：钉在卡片右上角 */
+.scu-remove-mark-corner {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    z-index: 4;
+}
+
+/* button 形态：跟在 GENERATE 后面 */
+.scu-remove-mark-inline {
+    flex: 0 0 auto;
+}
+
+/* 已出图：无边框无背景，只显示图 */
+.scu-img-slot.scu-img-has {
+    padding: 0;
+    border: none;
+    background: none;
+    margin: 8px 0;
+}
+
+.scu-img-has .scu-img-empty-body {
+    display: none;
+}
+
+.scu-img-empty .scu-img-slot-body {
+    display: none;
+}
+
+.scu-img-empty-prompt {
+    white-space: pre-wrap;
+    word-break: break-word;
+    line-height: 1.5;
+    color: var(--SmartThemeBodyColor, #ddd);
+    max-height: 40vh;
+    overflow-y: auto;
+    margin-bottom: 8px;
+    padding-right: 14px;
+}
+
+.scu-img-empty-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.scu-img-slot-size {
+    flex: 0 0 auto;
+    font-size: 11px;
+    opacity: 0.7;
+    color: var(--SmartThemeEmColor, #aaa);
+}
+
+/* ---- 提示词卡片三种外观（data-scu-card） ---- */
+
+.scu-card-compact,
+.scu-card-button-wrap {
+    display: none;
+}
+
+/* 变窄：最宽 250px 居中，只显示 3 行，点卡片生成 */
+.scu-img-slot[data-scu-card='compact'].scu-img-empty{
+    background: transparent;
+}
+.scu-img-slot[data-scu-card='compact'].scu-img-empty .scu-img-empty-body {
+    display: none;
+}
+
+.scu-img-slot[data-scu-card='compact'].scu-img-empty .scu-card-compact {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    position: relative;
+    width: min(250px, 100%);
+    margin: 0 auto;
+    padding: 8px 10px;
+    box-shadow: 0 0 2px var(--SmartThemeBorderColor, rgba(255, 255, 255, 0.12));
+    border-radius: 8px;
+    background: var(--SmartThemeBlurTintColor, rgba(0, 0, 0, 0.15));
+    cursor: pointer;
+    transition: border-color 0.15s;
+}
+
+.scu-img-slot[data-scu-card='compact'] .scu-card-compact:hover {
+    box-shadow: 0 0 5px var(--SmartThemeShadowColor, #c9a);
+}
+
+.scu-card-compact-prompt {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    overflow: hidden;
+    font-size: 12px;
+    line-height: 1.5;
+    word-break: break-word;
+    color: var(--SmartThemeBodyColor, #ddd);
+}
+
+.scu-card-compact-foot {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.scu-card-compact-size {
+    flex: 1 1 auto;
+    font-size: 11px;
+    opacity: 0.7;
+    color: var(--SmartThemeEmColor, #aaa);
+}
+
+.scu-card-compact-status {
+    flex: 0 0 auto;
+    font-size: 11px;
+    opacity: 0.85;
+    color: var(--SmartThemeEmColor, #aaa);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 60%;
+}
+
+.scu-card-compact-edit {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: none;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--SmartThemeEmColor, #aaa);
+    cursor: pointer;
+    transition: background 0.15s, color 0.15s;
+}
+
+.scu-card-compact-edit svg {
+    width: 13px;
+    height: 13px;
+}
+
+.scu-card-compact-edit:hover {
+    background: rgba(255, 255, 255, 0.12);
+    color: var(--SmartThemeBodyColor, #ddd);
+}
+
+/* full 形态：生成按钮那行最右的停止图标按钮（默认隐藏，排队/生成中才显） */
+.scu-img-stop {
+    display: none;
+    margin-left: auto;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border: 1px solid rgba(230, 90, 90, 0.5);
+    border-radius: 50%;
+    background: transparent;
+    color: #e66;
+    cursor: pointer;
+    transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+
+.scu-img-loading .scu-img-stop {
+    display: inline-flex;
+}
+
+.scu-img-stop svg {
+    width: 14px;
+    height: 14px;
+}
+
+.scu-img-stop:hover {
+    background: rgba(230, 90, 90, 0.16);
+    border-color: #e66;
+}
+
+/* compact 形态：编辑按钮左侧的停止按钮（默认隐藏） */
+.scu-card-compact-stop {
+    display: none;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: #e66;
+    cursor: pointer;
+    transition: background 0.15s, color 0.15s;
+}
+
+.scu-img-loading .scu-card-compact-stop {
+    display: inline-flex;
+}
+
+.scu-card-compact-stop svg {
+    width: 13px;
+    height: 13px;
+}
+
+.scu-card-compact-stop:hover {
+    background: rgba(230, 90, 90, 0.16);
+}
+
+/* 只要按钮：只剩一个 GENERATE */
+.scu-img-slot[data-scu-card='button'].scu-img-empty {
+    padding: 0;
+    border: none;
+    background: none;
+}
+
+.scu-img-slot[data-scu-card='button'].scu-img-empty .scu-img-empty-body {
+    display: none;
+}
+
+.scu-img-slot[data-scu-card='button'].scu-img-empty .scu-card-button-wrap {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.scu-card-button {
+    border: 1px solid var(--SmartThemeBorderColor, rgba(255, 255, 255, 0.2));
+    background: var(--SmartThemeBodyColor, rgba(0, 0, 0, 0.15));
+    color: var(--SmartThemeBlurTintColor, #eee);
+    font-size: 12px;
+    font-family:'Times New Roman', Times, serif;
+    letter-spacing: 0.08em;
+    cursor: pointer;
+    transition: border-color 0.15s, color 0.15s, background 0.15s;
+}
+
+.scu-card-button:hover {
+    color: var(--SmartThemeQuoteColor, #c9a);
+}
+
+/* 排队/生成中：GENERATE 变成纯文字，不再像按钮 */
+.scu-card-button.scu-card-button-plain,
+.scu-card-button.scu-card-button-plain:hover {
+    border-color: transparent;
+    background: none;
+    color: var(--SmartThemeEmColor, #aaa);
+    cursor: default;
+    letter-spacing: 0.04em;
+}
+
+/* 状态行：失败用红色 */
+.scu-status-failed {
+    color: #e66;
+}
+
+.scu-img-slot-body:empty {
+    display: none;
+}
+
+/* 正文图片右下角的版本序号 m/n（挂在 .scu-img-frame 上，窄图也不会跑出图片） */
+.scu-img-version-count {
+    position: absolute;
+    right: 5px;
+    bottom: 5px;
+    z-index: 3;
+    color: rgba(255, 255, 255, 0.5);
+    font-size: 11px;
+    line-height: 1.5;
+    letter-spacing: 0.3em;
+    pointer-events: none;
+    user-select: none;
+}
+
+/* 图片区：整块图是交互区，左右 14% 切版本，上下半分折叠 / 显示操作 */
+.scu-img-slot-body:not(:empty) {
+    position: relative;
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 0;
+}
+
+.scu-img-frame {
+    position: relative;
+    max-width: 100%;
+    line-height: 0;
+}
+
+.scu-img-zone {
+    position: absolute;
+    z-index: 2;
+    cursor: pointer;
+}
+
+/* 左右换图热区：纯透明，不显示渐变阴影 */
+.scu-img-zone-prev,
+.scu-img-zone-next {
+    top: 0;
+    bottom: 0;
+    width: 14%;
+}
+
+.scu-img-zone-prev {
+    left: 0;
+}
+
+.scu-img-zone-next {
+    right: 0;
+}
+
+/* 上半 30%：折叠 */
+.scu-img-zone-top {
+    top: 0;
+    height: 30%;
+    left: 30%;
+    right: 30%;
+}
+
+/* 下半 30%：空白（手机点数字落在菜单上则点中按钮） */
+.scu-img-zone-bottom {
+    bottom: 0;
+    height: 30%;
+    left: 30%;
+    right: 30%;
+}
+
+/* 中间 72%：桌面 hover 呼出菜单；手机单击开关菜单（双击整图重生成） */
+.scu-img-zone-mid {
+    top: 30%;
+    bottom: 30%;
+    left: 14%;
+    right: 14%;
+}
+
+/* 热区上的提示图标：默认隐形，菜单显示时（桌面 hover / 手机点中间）才浮现 */
+.scu-img-zone-icon {
+    position: absolute;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: rgba(255, 255, 255, 0.5);
+    filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.75));
+    opacity: 0;
+    transition: opacity 0.15s;
+    pointer-events: none;
+}
+
+.scu-img-zone-icon svg {
+    width: 15px;
+    height: 15px;
+}
+
+/* 左右切图图标垂直居中；折叠图标贴顶部居中 */
+.scu-img-zone-prev .scu-img-zone-icon {
+    top: 50%;
+    left: 6px;
+    transform: translateY(-50%);
+}
+
+.scu-img-zone-next .scu-img-zone-icon {
+    top: 50%;
+    right: 6px;
+    transform: translateY(-50%);
+}
+
+.scu-img-zone-top .scu-img-zone-icon {
+    top: 4px;
+    left: 50%;
+    transform: translateX(-50%);
+}
+
+/* 桌面鼠标 hover / 聚焦图片框：左右/顶部图标浮现（仅支持 hover 的设备） */
+@media (hover: hover) {
+    .scu-img-frame:hover .scu-img-zone-prev .scu-img-zone-icon,
+    .scu-img-frame:hover .scu-img-zone-next .scu-img-zone-icon,
+    .scu-img-frame:hover .scu-img-zone-top .scu-img-zone-icon,
+    .scu-img-frame:focus-within .scu-img-zone-prev .scu-img-zone-icon,
+    .scu-img-frame:focus-within .scu-img-zone-next .scu-img-zone-icon,
+    .scu-img-frame:focus-within .scu-img-zone-top .scu-img-zone-icon {
+        opacity: 1;
+    }
+}
+
+/* 手机点击开关菜单：状态位挂在 frame 上，显示左右/顶部图标 */
+.scu-img-frame[data-scu-actions-open] .scu-img-zone-prev .scu-img-zone-icon,
+.scu-img-frame[data-scu-actions-open] .scu-img-zone-next .scu-img-zone-icon,
+.scu-img-frame[data-scu-actions-open] .scu-img-zone-top .scu-img-zone-icon {
+    opacity: 1;
+}
+
+/* 图标条：浮在图片底部居中，透明背景 + 白色描边图标 */
+.scu-img-actions {
+    position: absolute;
+    left: 50%;
+    bottom: 8px;
+    transform: translateX(-50%);
+    z-index: 3;
+    display: none;
+    align-items: center;
+    gap: 2px;
+    padding: 3px 5px;
+    border-radius: 18px;
+    background: rgba(0, 0, 0, 0.28);
+    backdrop-filter: blur(4px);
+}
+
+/* 桌面鼠标 hover 显示操作菜单（仅支持 hover 的设备） */
+@media (hover: hover) {
+    .scu-img-frame:hover .scu-img-actions,
+    .scu-img-frame:focus-within .scu-img-actions {
+        display: flex;
+    }
+}
+
+/* 手机点击开关菜单：状态位挂在 frame 上 */
+.scu-img-frame[data-scu-actions-open] .scu-img-actions {
+    display: flex;
+}
+
+.scu-img-act {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: transparent;
+    color: rgba(255, 255, 255, 0.92);
+    filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.65));
+    cursor: pointer;
+    transition: background 0.15s, color 0.15s;
+}
+
+.scu-img-act svg {
+    width: 17px;
+    height: 17px;
+}
+
+.scu-img-act:hover {
+    background: rgba(255, 255, 255, 0.22);
+}
+
+.scu-img-act-danger:hover {
+    color: #ff8080;
+}
+
+/* 双击重生成时：右上角状态卡片（排队中 / 生成中(x s) + 停止按钮） */
+.scu-img-regen-status {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    z-index: 4;
+    display: none;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 6px 4px 10px;
+    border-radius: 14px;
+    background: rgba(0, 0, 0, 0.55);
+    backdrop-filter: blur(4px);
+    color: rgba(255, 255, 255, 0.95);
+    font-size: 12px;
+    line-height: 1.4;
+    user-select: none;
+}
+
+.scu-img-regen-status.scu-regen-open {
+    display: inline-flex;
+}
+
+.scu-img-regen-text {
+    white-space: nowrap;
+}
+
+.scu-img-regen-stop {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    border: 1px solid rgba(230, 90, 90, 0.6);
+    border-radius: 50%;
+    background: transparent;
+    color: #ff9090;
+    cursor: pointer;
+    transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+
+.scu-img-regen-stop svg {
+    width: 12px;
+    height: 12px;
+}
+
+.scu-img-regen-stop:hover {
+    background: rgba(230, 90, 90, 0.2);
+    border-color: #e66;
+    color: #fff;
+}
+
+/* 双击触发的晃动反馈：很快很短的一下 */
+.scu-img-regen-shake {
+    animation: scu-regen-shake 0.16s ease-in-out;
+}
+
+@keyframes scu-regen-shake {
+    0%, 100% { transform: translateX(0); }
+    25% { transform: translateX(-2px); }
+    50% { transform: translateX(2px); }
+    75% { transform: translateX(-1px); }
+}
+
+/* 折叠态：只留一条细线 */
+.scu-img-collapsed-bar {
+    display: none;
+    width: 100%;
+    padding: 2px 0;
+    font-size: 11px;
+    line-height: 1.6;
+    letter-spacing: 0.15em;
+    text-align: center;
+    color: var(--SmartThemeEmColor, #999);
+    opacity: 0.55;
+    cursor: pointer;
+    user-select: none;
+}
+
+.scu-img-collapsed-bar::before,
+.scu-img-collapsed-bar::after {
+    content: '';
+    display: inline-block;
+    width: calc(50% - 44px);
+    vertical-align: middle;
+    border-top: 1px solid currentColor;
+}
+
+.scu-img-collapsed-bar::before {
+    margin-right: 8px;
+}
+
+.scu-img-collapsed-bar::after {
+    margin-left: 8px;
+}
+
+.scu-img-slot.scu-img-collapsed .scu-img-frame {
+    display: none;
+}
+
+.scu-img-slot.scu-img-collapsed .scu-img-collapsed-bar {
+    display: block;
+}
+
+.scu-version-bar {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.scu-version-bar:empty {
+    display: none;
+}
+
+.scu-version-bar .scu-btn-icon {
+    padding: 2px 4px;
+}
+
+.scu-img {
+    max-width: 100%;
+    /* 酒馆 .mes_text img:not(.mes_img) 的 max-height(var(--doc-height)) 特异性更高，这里用 !important 压过去 */
+    max-height: var(--scu-embed-max-h, 600px) !important;
+    border-radius: 6px;
+    display: block;
+}
+
+.scu-img-slot.scu-img-loading .scu-img-empty-prompt {
+    opacity: 0.5;
+}
+
+/* ---- 弹窗 / 大图预览 ---- */
+
+.scu-dialog-mask {
+    position: fixed;
+    inset: 0;
+    z-index: 2000001;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0, 0, 0, 0.6);
+}
+
+.scu-dialog {
+    width: min(520px, 92vw);
+    max-height: 88vh;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 14px 16px;
+    border-radius: 10px;
+    background: var(--SmartThemeBlurTintColor, #222);
+    border: 1px solid var(--SmartThemeBorderColor, rgba(255, 255, 255, 0.15));
+    color: var(--SmartThemeBodyColor, #eee);
+}
+
+.scu-dialog-title {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--SmartThemeQuoteColor, #c9a);
+}
+
+.scu-dialog-sm {
+    width: min(360px, 90vw);
+}
+
+/* 弹窗里的多行输入框（修改提示词）：默认撑开，避免 rows 太小时一屏看不全，
+   用 max-height 兜住不会顶穿视口（超出内部滚动，仍可拖拽调高） */
+.scu-dialog .scu-textarea {
+    min-height: 200px;
+    max-height: 60vh;
+    resize: vertical;
+}
+
+/* 重建索引进度条 */
+.scu-rebuild-bar {
+    height: 8px;
+    border-radius: 4px;
+    background: rgba(169, 169, 169, 0.2);
+    overflow: hidden;
+}
+
+.scu-rebuild-fill {
+    height: 100%;
+    width: 0;
+    border-radius: 4px;
+    background: var(--SmartThemeQuoteColor, #c9a);
+    transition: width 0.15s ease;
+}
+
+.scu-rebuild-text {
+    font-size: 12px;
+    color: var(--SmartThemeEmColor, #aaa);
+}
+
+.scu-dialog-text {
+    font-size: 13px;
+    line-height: 1.6;
+    color: var(--SmartThemeBodyColor, #ddd);
+}
+
+.scu-row-end {
+    justify-content: flex-end;
+}
+
+.scu-viewer {
+    position: relative;
+    max-width: 92vw;
+    max-height: 92vh;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px;
+    border-radius: 10px;
+    background: var(--SmartThemeBlurTintColor, #222);
+    border: 1px solid var(--SmartThemeBorderColor, rgba(255, 255, 255, 0.15));
+    color: var(--SmartThemeBodyColor, #eee);
+}
+
+.scu-viewer-img {
+    max-width: 86vw;
+    max-height: 76vh;
+    object-fit: contain;
+    border-radius: 6px;
+}
+
+.scu-viewer-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 12px;
+}
+
+.scu-viewer-prompt {
+    color: var(--SmartThemeBodyColor, #eee);
+    word-break: break-word;
+}
+
+.scu-viewer-tools {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    display: flex;
+    gap: 6px;
+}
+
+/* ---- 图库面板 ---- */
+
+/* 图库顶部工具栏 */
+.scu-gallery-toolbar {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 4px 0 8px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    margin-bottom: 8px;
+}
+
+/* 每一行左右两端对齐 */
+.scu-gallery-toolbar-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.scu-gallery-row-left,
+.scu-gallery-row-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    min-width: 0;
+}
+
+/* 计数文字 */
+.scu-gallery-count {
+    font-size: 11px;
+    opacity: 0.75;
+    white-space: nowrap;
+}
+
+/* 打开图片目录按钮 */
+.scu-gallery-opendir {
+    flex: 0 0 auto;
+    font-size: 12px;
+}
+
+/* 「更多」展开区（默认收起） */
+.scu-gallery-more {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 6px 0 2px;
+    border-top: 1px dashed rgba(127, 127, 127, 0.28);
+}
+
+.scu-gallery-more-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+/* 「更多」按钮：文字 + 折叠箭头，展开时箭头翻转 */
+.scu-gallery-more-btn {
+    flex: 0 0 auto;
+    font-size: 12px;
+    line-height: 16px;
+    padding: 2px 8px;
+    border: none;
+}
+
+.scu-gallery-more-btn svg {
+    transition: transform 0.15s;
+}
+
+.scu-gallery-more-btn.scu-open svg {
+    transform: rotate(180deg);
+}
+
+/* 「标签 + [输入框] + 单位」一行（统一高度与基线，避免上下错位） */
+.scu-gallery-num-field {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin: 0;
+    font-size: 11px;
+    line-height: 20px;
+    color: var(--SmartThemeEmColor, #aaa);
+    white-space: nowrap;
+}
+
+.scu-gallery-num-field .scu-input {
+    width: 52px;
+    height: 20px;
+    padding: 0 6px;
+    font-size: 11px;
+    line-height: 18px;
+    text-align: center;
+}
+
+/* 筛选放大镜按钮：有筛选时高亮 */
+.scu-gallery-filter-btn {
+    flex: 0 0 auto;
+}
+
+.scu-gallery-filter-active {
+    color: var(--SmartThemeQuoteColor, #c9a);
+}
+
+/* 分类搜索栏：标题行（🔍 + 文字 + 清除筛选）与候选框行分开，屏窄换行时也不会挤在一起 */
+.scu-gallery-filter-slot {
+    min-width: 0;
+}
+
+.scu-gallery-filter-slot:empty {
+    display: none;
+}
+
+.scu-gallery-filter {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 6px 10px;
+    align-items: center;
+    padding: 2px 0;
+}
+
+.scu-gallery-filter-head {
+    margin-top: 2px;
+}
+
+/* 标题行最右侧放清除筛选 */
+.scu-gallery-filter-head .scu-gallery-filter-clear {
+    margin-left: auto;
+}
+
+.scu-gallery-filter-item {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    font-size: 11px;
+    line-height: 20px;
+    color: var(--SmartThemeEmColor, #aaa);
+    white-space: nowrap;
+}
+
+.scu-gallery-filter-select {
+    width: 100%;
+    max-width: none;
+    height: 20px;
+    padding: 0 4px;
+    font-size: 11px !important;
+    line-height: 18px;
+}
+
+.scu-gallery-filter-clear {
+    flex: 0 0 auto;
+    font-size: 11px !important;
+    padding: 2px 8px;
+    height: auto;
+    min-height: 0;
+}
+
+.scu-gallery-pageno {
+    min-width: 44px;
+    text-align: center;
+}
+
+/* 底部大翻页按钮：挂在图库网格下面，一行两个、撑满宽度、点击区域大 */
+.scu-gallery-pager {
+    display: flex;
+    align-items: stretch;
+    gap: 8px;
+    padding: 8px 0 4px;
+    margin-top: 4px;
+    border-top: 1px solid rgba(127, 127, 127, 0.14);
+}
+
+.scu-gallery-pager .scu-btn {
+    flex: 1 1 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    font-size: 14px;
+    border: none;
+    background: transparent;
+}
+
+.scu-gallery-pager .scu-btn i {
+    font-size: 13px;
+}
+
+.scu-gallery-pager .scu-btn:disabled {
+    opacity: 0.4;
+    cursor: default;
+}
+
+.scu-gallery-jump-wrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 11px;
+    color: var(--SmartThemeEmColor, #aaa);
+}
+
+.scu-gallery-jump {
+    width: 29px;
+    padding: 2px 4px;
+    font-size: 12px;
+}
+
+.scu-gallery-refresh {
+    font-size: 13px;
+}
+
+/* 删除前确认：图标 + 文字 + 滑块，外观与左侧功能按钮一致（滑块挂在按钮右侧） */
+.scu-gallery-confirm {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 28px;
+    padding: 0 10px;
+    box-sizing: border-box;
+    border: 1px solid var(--SmartThemeEmColor);
+    border-radius: 6px;
+    font-size: 12px;
+    line-height: 1;
+    color: var(--SmartThemeBodyColor, #ddd);
+    background-color: var(--SmartThemeBlurTintColor, #fff);
+    cursor: pointer;
+    user-select: none;
+}
+
+.scu-gallery-confirm:hover {
+    color: var(--SmartThemeQuoteColor, #555);
+}
+
+.scu-gallery-confirm input {
+    position: absolute;
+    opacity: 0;
+    width: 0;
+    height: 0;
+    pointer-events: none;
+}
+
+.scu-gallery-confirm .scu-lora-switch-track {
+    margin-left: 2px;
+}
+
+/* 顺序是 [input][滑块][文字]，滑块不在 input 紧邻位置，用 :has 按 checked 命中 */
+.scu-gallery-confirm:has(input:checked) .scu-lora-switch-track {
+    background: var(--SmartThemeQuoteColor, #c9a);
+    opacity: 1;
+}
+
+.scu-gallery-confirm:has(input:checked) .scu-lora-switch-knob {
+    transform: translateX(10px);
+}
+
+.scu-gallery-grid {
+    display: grid;
+    /* 列宽 = 缩略图最大尺寸、间距 = 网格间距（都来自容器上的 CSS 变量，JS 写入），格子仍 1:1 */
+    grid-template-columns: repeat(auto-fill, minmax(var(--scu-thumb-size, 160px), 1fr));
+    gap: var(--scu-grid-gap, 8px);
+    padding: 4px 0;
+}
+
+.scu-gallery-cell {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+
+.scu-gallery-thumb {
+    aspect-ratio: 1 / 1;
+    border-radius: 6px;
+    overflow: hidden;
+    background: rgba(255, 255, 255, 0.05);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.scu-gallery-img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+.scu-gallery-thumb {
+    position: relative;
+    overflow: hidden;
+}
+
+/* 右下角折角 + × ，常驻显示；点它删除 */
+.scu-gallery-del {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    z-index: 2;
+    display: flex;
+    align-items: flex-end;
+    justify-content: flex-end;
+    width: 30px;
+    height: 30px;
+    padding: 0 4px 4px 0;
+    border: none;
+    border-radius: 0;
+    background: linear-gradient(315deg, rgba(0, 0, 0, 0.72) 0%, rgba(0, 0, 0, 0.55) 50%, transparent 50%);
+    color: rgba(255, 255, 255, 0.9);
+    cursor: pointer;
+    transition: color 0.15s;
+}
+
+.scu-gallery-del svg {
+    width: 11px;
+    height: 11px;
+}
+
+.scu-gallery-del:hover {
+    color: #ff7a7a;
+}
+
+.scu-gallery-del:hover {
+    background: linear-gradient(315deg, rgba(160, 30, 30, 0.85) 0%, rgba(160, 30, 30, 0.6) 50%, transparent 50%);
+    color: #fff;
+}
+
+/* 删除前确认勾选框 */
+.scu-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 12px;
+    color: var(--SmartThemeEmColor, #aaa);
+    cursor: pointer;
+    user-select: none;
+}
+
+.scu-check input {
+    margin: 0;
+    accent-color: var(--SmartThemeQuoteColor, #c9a);
+    cursor: pointer;
+}
+
+/* 提示词卡片外观选项 */
+.scu-card-style {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 6px 8px;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: border-color 0.15s, background 0.15s;
+}
+
+.scu-card-style:hover {
+    background: rgba(255, 255, 255, 0.05);
+}
+
+.scu-card-style:has(input:checked) {
+    border-color: var(--SmartThemeQuoteColor, #c9a);
+    background: rgba(255, 255, 255, 0.06);
+}
+
+.scu-card-style input {
+    margin: 3px 0 0;
+    accent-color: var(--SmartThemeQuoteColor, #c9a);
+    cursor: pointer;
+}
+
+.scu-card-style-main {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    font-size: 13px;
+    color: var(--SmartThemeBodyColor, #eee);
+}
+
+.scu-card-style-title {
+    font-weight: 600;
+}
+
+.scu-gallery-cap {
+    font-size: 11px;
+    color: var(--SmartThemeEmColor, #aaa);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.scu-gallery-empty {
+    padding: 24px 0;
+    text-align: center;
+}
+
+.scu-spacer {
+    flex: 1 1 auto;
+}
+
+/* ---- 图库内嵌在设置面板里 ---- */
+
+.scu-tab-pane .scu-gallery-grid {
+    max-height: none;
+    overflow: visible;
+}
+
+/* ---- 日志页统计卡片 ---- */
+
+.scu-log-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px;
+}
+
+/* 工具栏里的按钮统一高度与行高，避免图标/文字上下错位 */
+.scu-log-toolbar .scu-btn {
+    padding: 3px 10px;
+    font-size: 11px;
+    line-height: 16px;
+    height: 24px;
+    box-sizing: border-box;
+}
+
+.scu-log-back {
+    padding: 3px 8px;
+}
+
+.scu-log-sort {
+    opacity: 0.65;
+}
+
+.scu-log-sort-active {
+    opacity: 1;
+    border-color: var(--SmartThemeQuoteColor, #c9a);
+    color: var(--SmartThemeQuoteColor, #c9a);
+}
+
+.scu-log-cards {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 4px 4px 8px;
+    font-size: 12px;
+}
+
+.scu-log-summary {
+    flex: 0 0 100%;
+    font-size: 11px;
+    color: var(--SmartThemeEmColor, #aaa);
+    padding-bottom: 2px;
+}
+
+.scu-log-card {
+    flex: 1 1 190px;
+    min-width: 160px;
+    max-width: 100%;
+    border: 1px solid rgba(127, 127, 127, 0.25);
+    border-radius: 8px;
+    padding: 8px 10px;
+    background: rgba(127, 127, 127, 0.06);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.scu-log-card-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    border-bottom: 1px solid rgba(127, 127, 127, 0.18);
+    padding-bottom: 4px;
+}
+
+.scu-log-card-title {
+    flex: 0 1 auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 600;
+    color: var(--SmartThemeQuoteColor, #c9a);
+}
+
+.scu-log-card-total {
+    flex: 0 0 auto;
+    font-size: 11px;
+    color: var(--SmartThemeEmColor, #aaa);
+    font-variant-numeric: tabular-nums;
+}
+
+.scu-log-card-body {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.scu-log-combo {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 4px;
+    border-radius: 4px;
+    min-width: 0;
+}
+
+.scu-log-combo-name {
+    flex: 1 1 auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--SmartThemeBodyColor, #ddd);
+}
+
+.scu-log-combo-count {
+    flex: 0 0 auto;
+    color: var(--SmartThemeEmColor, #aaa);
+    font-variant-numeric: tabular-nums;
+}
+
+.scu-log-card-click {
+    cursor: pointer;
+}
+
+.scu-log-card-click:hover {
+    background: rgba(127, 127, 127, 0.14);
+}
+
+.scu-log-dot {
+    flex: 0 0 auto;
+    width: 10px;
+    height: 10px;
+    border-radius: 2px;
+}
+
+/* ---- 分辨率相关 ---- */
+
+.scu-input-size {
+    width: 120px;
+}
+
+.scu-input-size::placeholder {
+    font-style: italic;
+}
+
+.scu-dialog .scu-hint code {
+    padding: 0 3px;
+    border-radius: 3px;
+    background: rgba(127, 127, 127, 0.18);
+    font-size: 11px;
+}
+
+/* 正文标记被替换成槽位后留下的空壳段落：去掉浏览器给的段间距，避免多出空行 */
+.mes_text .scu-slot-wrapper {
+    margin: 0;
+    padding: 0;
+    line-height: 0;
+}
+
+/* ---- 全屏看图 ---- */
+
+/* lora 候选缩略图的「看大图」浮层：只放大图片，点任意位置关闭 */
+.scu-thumb-fs {
+    position: fixed;
+    inset: 0;
+    z-index: 2000030;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0, 0, 0, 0.88);
+    cursor: zoom-out;
+    outline: none;
+    user-select: none;
+}
+
+.scu-thumb-fs-img {
+    max-width: 92vw;
+    max-height: 92vh;
+    object-fit: contain;
+    -webkit-user-drag: none;
+}
+
+/* 「在 civitai 查看」按钮：图片下方居中 */
+.scu-thumb-fs-civitai {
+    position: absolute;
+    left: 50%;
+    bottom: 30px;
+    transform: translateX(-50%);
+    padding: 5px 10px;
+    border-radius: 20px;
+    border: none;
+    background: rgba(0, 0, 0, 0.28);
+    color: rgba(255, 255, 255, 0.92);
+    font-size: 11px;
+    cursor: pointer;
+    backdrop-filter: blur(4px);
+    transition: background 0.15s, border-color 0.15s;
+}
+
+.scu-thumb-fs-civitai:hover {
+    background: rgba(255, 255, 255, 0.22);
+}
+
+.scu-fs {
+    position: fixed;
+    inset: 0;
+    z-index: 2000020;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0, 0, 0, 0.92);
+    outline: none;
+    user-select: none;
+}
+
+.scu-fs:fullscreen {
+    background: #000;
+}
+
+/* 从槽位放大进来：先淡入再用 180ms 缩放到正常大小 */
+.scu-fs-zoom {
+    animation: scu-fs-in 0.2s ease-out;
+}
+
+@keyframes scu-fs-in {
+    from {
+        opacity: 0;
+    }
+    to {
+        opacity: 1;
+    }
+}
+
+/* 图片铺满窗口内的可用区域，四周只留一点透气边 */
+.scu-fs-img {
+    max-width: 94vw;
+    max-height: 94vh;
+    object-fit: contain;
+    cursor: zoom-in;
+    -webkit-user-drag: none;
+    transform-origin: center center;
+    will-change: transform;
+    touch-action: none;
+}
+
+/* 缩放到 1 倍以上：可拖拽平移，光标变抓手；开动画时平滑过渡 */
+.scu-fs-img.scu-fs-img-zoomed {
+    cursor: grab;
+}
+
+.scu-fs-img.scu-fs-img-grabbing {
+    cursor: grabbing;
+}
+
+.scu-fs-img.scu-fs-img-anim {
+    transition: transform 0.2s ease-out;
+}
+
+/* 底部图标栏：下载 / 提示词详情，居中挂在图片正下方 */
+.scu-fs-toolbar {
+    position: absolute;
+    left: 50%;
+    bottom: 14px;
+    z-index: 3;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    transform: translateX(-50%);
+    background: rgba(0, 0, 0, 0.28);
+    border-radius: 18px;
+    padding: 4px;
+}
+
+.scu-fs-tool {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    color: rgba(255, 255, 255, 0.85);
+    background: transparent;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.scu-fs-tool:hover {
+    background: rgba(255, 255, 255, 0.22);
+}
+
+
+.scu-fs-zone {
+    position: absolute;
+    z-index: 2;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    color: rgba(255, 255, 255, 0.35);
+    cursor: pointer;
+    transition: color 0.15s, background 0.15s;
+}
+
+.scu-fs[data-scu-fs-multi='1'] .scu-fs-zone-prev,
+.scu-fs[data-scu-fs-multi='1'] .scu-fs-zone-next {
+    display: flex;
+}
+
+.scu-fs-zone-prev,
+.scu-fs-zone-next {
+    top: 0;
+    bottom: 0;
+    width: 14%;
+}
+
+.scu-fs-zone-prev {
+    left: 0;
+}
+
+.scu-fs-zone-next {
+    right: 0;
+}
+
+.scu-fs-zone-prev:hover,
+.scu-fs-zone-next:hover {
+    color: rgba(255, 255, 255, 0.8);
+}
+
+/* 底部 14%：提示词遮罩的热区 */
+.scu-fs-counter {
+    position: absolute;
+    top: 12px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 12px;
+    color: rgba(255, 255, 255, 0.7);
+    pointer-events: none;
+}
+
+.scu-fs-close {
+    position: absolute;
+    top: 10px;
+    right: 12px;
+    z-index: 3;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    color: rgba(255, 255, 255, 0.75);
+    cursor: pointer;
+}
+
+.scu-fs-close:hover {
+    background: rgba(255, 255, 255, 0.12);
+    color: #fff;
+}
+
+/* 底部提示词遮罩：半透明黑 + 白字 md 原文 */
+.scu-fs-prompt {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    /* 遮罩要压在左右换图热区（z-index:2）之上：打开提示词后换图热区被盖住，
+       否则想在遮罩上选词/点复制，会被换图热区抢走点击 */
+    z-index: 4;
+    max-height: 45vh;
+    overflow-y: auto;
+    padding: 14px 18px;
+    background: rgba(0, 0, 0, 0.62);
+    color: #fff;
+    font-size: 13px;
+    line-height: 1.65;
+    opacity: 0;
+    transform: translateY(8px);
+    pointer-events: none;
+    transition: opacity 0.18s, transform 0.18s;
+    user-select: text;
+}
+
+/* 提示词遮罩右上角的「复制」按钮：半透明胶囊，复制成功短暂变绿 */
+.scu-fs-prompt-copy {
+    position: sticky;
+    top: 0;
+    float: right;
+    z-index: 1;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin: -4px -6px 6px 10px;
+    padding: 4px 10px;
+    border: none;
+    border-radius: 14px;
+    background: rgba(255, 255, 255, 0.16);
+    color: rgba(255, 255, 255, 0.9);
+    font-size: 12px;
+    line-height: 1.4;
+    cursor: pointer;
+    transition: background 0.15s, color 0.15s;
+}
+
+.scu-fs-prompt-copy:hover {
+    background: rgba(255, 255, 255, 0.3);
+    color: #fff;
+}
+
+.scu-fs-prompt-copy.scu-fs-prompt-copied {
+    background: rgba(80, 200, 120, 0.5);
+    color: #fff;
+}
+
+.scu-fs-prompt.scu-fs-prompt-open {
+    opacity: 1;
+    transform: none;
+    pointer-events: auto;
+}
+
+.scu-fs-prompt-text {
+    white-space: pre-wrap;
+    word-break: break-word;
+    cursor: text;
+}
+
+/* 从正文槽位放大到全屏时的过渡残影 */
+.scu-fs-ghost {
+    position: fixed;
+    z-index: 2000019;
+    object-fit: contain;
+    pointer-events: none;
+    transition: left 0.17s ease, top 0.17s ease, width 0.17s ease, height 0.17s ease;
+}
+
+/* ---- 标签栏右侧关闭按钮 ---- */
+
+.scu-tab-bar {
+    align-items: center;
+}
+
+.scu-tab-close {
+    flex: 0 0 auto;
+    margin-left: 4px;
+}
+
+
+
+

@@ -1,0 +1,190 @@
+/**
+ * 重建图库索引：把 store 里已存在、但还没写进 gallery.json 的 webp 补登记。
+ *
+ * 用途：连接失败时手动把跑出来的图塞进 user×char 分组目录，点一下这个按钮，
+ * 这些图就能出现在图库网格与正文槽位里（正文槽位靠 promptHash 对回分组）。
+ *
+ * 图片格式转换（转 webp / 补 md / 改时间戳命名）由外部流程负责，本模块只登记索引：
+ *   - 只处理 webp，png / 孤立文件不管；
+ *   - stamp = 文件名去掉 .webp（外部流程已把文件夹改为时间戳命名）；
+ *   - prompt 取同名 md 正文，缺失用 '1girl,solo' 兜底；
+ *   - user/char 取同名 md 的 frontmatter，缺失时从同目录已索引图反推，仍缺则跳过。
+ */
+
+import {
+    listGroupTables,
+    listTableKeys,
+    loadGalleryMap,
+    parseMdPrompt,
+    promptHash,
+    readBlobText,
+    registerImage,
+} from './store';
+
+/**
+ * promptHash 的兜底：md 里没有正文提示词时，不能用一个固定字符串算哈希，
+ * 否则成百上千张图会挤进同一个分组、user/char 被最后一张覆盖。
+ * 用 stamp 拼进哈希，保证每张图分组唯一。
+ */
+export function fallbackHash(stamp: number): string {
+    return promptHash(`__scu_fallback__${stamp}`);
+}
+
+/** 从 md frontmatter 里取 user / char；读不到返回 null。 */
+function parseUserChar(md: string): { user: string; char: string } | null {
+    const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(md);
+    if (!fm) {
+        return null;
+    }
+    let user = '';
+    let char = '';
+    for (const line of fm[1].split(/\r?\n/)) {
+        const m = /^([A-Za-z_]+):\s*(.*)$/.exec(line.trim());
+        if (!m) {
+            continue;
+        }
+        const key = m[1].toLowerCase();
+        if (key !== 'user' && key !== 'char') {
+            continue;
+        }
+        let value = m[2].trim();
+        // 去掉 YAML 单引号包裹
+        if (/^'.*'$/.test(value)) {
+            value = value.slice(1, -1).replace(/''/g, "'");
+        }
+        if (key === 'user') {
+            user = value;
+        } else {
+            char = value;
+        }
+    }
+    if (!user || !char) {
+        return null;
+    }
+    return { user, char };
+}
+
+/** 重建索引结果统计。 */
+export interface RebuildResult {
+    /** 新加入索引的张数。 */
+    added: number;
+    /** 已在索引、跳过的张数。 */
+    alreadyIndexed: number;
+    /** 因缺 user/char 等原因跳过的张数。 */
+    skipped: number;
+}
+
+/** 重建索引进度回调：已处理张数 / 总张数。 */
+export type RebuildProgress = (done: number, total: number) => void;
+
+/**
+ * 扫描所有分组目录，把不在 gallery.json 里的 webp 加入索引。
+ * 任何错误只记日志不冒泡；返回统计结果供提示。
+ * 传入 onProgress 时逐张回调进度（图多时用于展示进度，避免看起来像卡死）。
+ */
+export async function rebuildIndex(onProgress?: RebuildProgress): Promise<RebuildResult> {
+    const result: RebuildResult = { added: 0, alreadyIndexed: 0, skipped: 0 };
+
+    const map = await loadGalleryMap();
+
+    // 已索引的 stamp → 它所属分组的 user/char（用于同目录反推兜底）
+    const indexed = new Map<number, { user: string; char: string }>();
+    for (const group of Object.values(map)) {
+        for (const stamp of group.versions ?? []) {
+            if (typeof stamp === 'number') {
+                indexed.set(stamp, { user: group.user ?? '', char: group.char ?? '' });
+            }
+        }
+    }
+
+    const tables = await listGroupTables();
+
+    // 第一遍：只读 key，收集待处理项并算出总数，供进度条用。
+    const pending: Array<{ table: string; key: string; stamp: number }> = [];
+    for (const table of tables) {
+        let keys: string[];
+        try {
+            keys = await listTableKeys(table);
+        } catch (err) {
+            console.warn('[scu] 重建索引：读取目录失败:', table, err);
+            continue;
+        }
+        for (const key of keys) {
+            const m = /^(\d+)\.webp$/i.exec(key);
+            if (!m) {
+                continue;
+            }
+            pending.push({ table, key, stamp: Number(m[1]) });
+        }
+    }
+
+    const total = pending.length;
+    let done = 0;
+    onProgress?.(done, total);
+
+    // 第二遍：逐张注册（已在索引的直接计数，进度照走）
+    const dirOwnerCache = new Map<string, { user: string; char: string } | null>();
+    for (const { table, key, stamp } of pending) {
+        done++;
+        if (indexed.has(stamp)) {
+            result.alreadyIndexed++;
+            onProgress?.(done, total);
+            continue;
+        }
+
+        // 该目录里已索引图反推出的 user/char（同目录必然同一 user×char），按目录缓存一次
+        let dirOwner = dirOwnerCache.get(table);
+        if (dirOwner === undefined) {
+            dirOwner = null;
+            try {
+                const keys = await listTableKeys(table);
+                for (const k of keys) {
+                    const m = /^(\d+)\.webp$/i.exec(k);
+                    if (!m) {
+                        continue;
+                    }
+                    const owner = indexed.get(Number(m[1]));
+                    if (owner && owner.user && owner.char) {
+                        dirOwner = owner;
+                        break;
+                    }
+                }
+            } catch {
+                dirOwner = null;
+            }
+            dirOwnerCache.set(table, dirOwner);
+        }
+
+        // 读同名 md：取 prompt 与 user/char
+        const md = await readBlobText(table, `${stamp}.md`);
+        const prompt = md ? parseMdPrompt(md) : null;
+        const mdOwner = md ? parseUserChar(md) : null;
+        const owner = mdOwner ?? dirOwner;
+
+        if (!owner) {
+            console.warn('[scu] 重建索引：缺 user/char，跳过:', table, key);
+            result.skipped++;
+            onProgress?.(done, total);
+            continue;
+        }
+
+        try {
+            // md 没正文提示词时用 stamp 唯一化，避免所有无提示词的图挤进同一分组
+            const hash = prompt ? promptHash(prompt) : fallbackHash(stamp);
+            await registerImage(hash, stamp, owner.user, owner.char);
+            indexed.set(stamp, owner);
+            if (!dirOwner) {
+                dirOwner = owner;
+                dirOwnerCache.set(table, owner);
+            }
+            result.added++;
+        } catch (err) {
+            console.warn('[scu] 重建索引：登记失败:', table, key, err);
+            result.skipped++;
+        }
+        onProgress?.(done, total);
+    }
+
+    console.log('[scu] 重建索引完成:', result);
+    return result;
+}
