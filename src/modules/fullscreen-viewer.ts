@@ -292,9 +292,9 @@ export function openFullscreenViewer(opts: FsOptions): void {
         <div class="scu-fs-zone scu-fs-zone-next" title="下一张">${ICON_NEXT}</div>
         <div class="scu-fs-counter"></div>
         <div class="scu-fs-toolbar">
+            <button class="scu-fs-tool scu-fs-download" title="下载图片">${ICON_DOWNLOAD}</button>
             <button class="scu-fs-tool scu-fs-zoom-out" title="缩小">${ICON_ZOOM_OUT}</button>
             <button class="scu-fs-tool scu-fs-zoom-in" title="放大">${ICON_ZOOM_IN}</button>
-            <button class="scu-fs-tool scu-fs-download" title="下载图片">${ICON_DOWNLOAD}</button>
             <button class="scu-fs-tool scu-fs-prompt-toggle" title="提示词详情">${ICON_INFO}</button>
             <button class="scu-fs-tool scu-fs-delete" title="删除图片">${ICON_DELETE}</button>
         </div>
@@ -457,23 +457,6 @@ export function openFullscreenViewer(opts: FsOptions): void {
 
 
     const promptOpen = (): boolean => promptEl.classList.contains('scu-fs-prompt-open');
-
-    /** 自绘「已复制」轻提示：系统 toastr 会被全屏覆盖层压住，只能自己画。 */
-    let copyToastEl: HTMLDivElement | null = null;
-    let copyToastTimer = 0;
-    const showCopyToast = (): void => {
-        if (!copyToastEl) {
-            copyToastEl = document.createElement('div');
-            copyToastEl.className = 'scu-fs-toast';
-            copyToastEl.textContent = '已复制到剪贴板';
-            root.appendChild(copyToastEl);
-        }
-        copyToastEl.classList.add('scu-fs-toast-show');
-        window.clearTimeout(copyToastTimer);
-        copyToastTimer = window.setTimeout(() => {
-            copyToastEl?.classList.remove('scu-fs-toast-show');
-        }, 1400);
-    };
 
     /** 生成时间格式化：yy-mm-dd hh:mm（本地时区）。 */
     const formatStamp = (stamp: number): string => {
@@ -681,8 +664,7 @@ export function openFullscreenViewer(opts: FsOptions): void {
                 if (!ok) {
                     return;
                 }
-                // 系统 toastr 会被全屏覆盖层压住，这里自绘一个
-                showCopyToast();
+                window.toastr?.success?.('已复制到剪贴板');
             });
             return;
         }
@@ -1000,6 +982,10 @@ export function openFullscreenViewer(opts: FsOptions): void {
             // 刚拖拽过就不算点击，避免平移松手时误关大图
             if (movedDist > 4) {
                 movedDist = 0;
+                return;
+            }
+            // 放大后单击图片无反应（双击才缩回 1 倍）；1 倍时单击图片退出
+            if (scale > 1.01) {
                 return;
             }
             closeFullscreenViewer();

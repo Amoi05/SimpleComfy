@@ -475,18 +475,18 @@ function buildFrameHtml(url: string): string {
             <img class="scu-img" src="${url}" alt="" draggable="false">
             <div class="scu-img-zone scu-img-zone-prev" data-scu-action="prev-version" title="上一版"><span class="scu-img-zone-icon">${ICONS.prev}</span></div>
             <div class="scu-img-zone scu-img-zone-next" data-scu-action="next-version" title="下一版"><span class="scu-img-zone-icon">${ICONS.next}</span></div>
-            <div class="scu-img-zone scu-img-zone-top" data-scu-action="img-zone-top" title="折叠"><span class="scu-img-zone-icon">${ICONS.collapse}</span></div>
-            <div class="scu-img-zone scu-img-zone-bottom" data-scu-action="img-zone-bottom" title="显示操作"></div>
-            <div class="scu-img-zone scu-img-zone-mid" data-scu-action="img-zone-mid" title="操作"></div>
+            <div class="scu-img-zone scu-img-zone-fold" data-scu-action="img-zone-fold" title="折叠"></div>
+            <div class="scu-img-zone scu-img-zone-full" data-scu-action="img-zone-full" title="全屏"></div>
+            <div class="scu-img-fold" data-scu-action="img-collapse" title="折叠">${ICONS.collapse}</div>
+            <div class="scu-img-center-fullscreen" data-scu-action="img-fullscreen" title="全屏">${ICONS.fullscreen}</div>
             <div class="scu-img-regen-status" data-scu-role="regen-status">
                 <span class="scu-img-regen-text" data-scu-role="regen-text"></span>
                 <button class="scu-img-regen-stop" data-scu-action="stop-slot" title="停止生成">${CARD_STOP_ICON}</button>
             </div>
             <div class="scu-img-actions" data-scu-role="img-actions">
-                <button class="scu-img-act" data-scu-action="open-prompt" title="修改提示词">${ICONS.edit}</button>
-                <button class="scu-img-act" data-scu-action="regen-slot" title="重新生成">${ICONS.regen}</button>
-                <button class="scu-img-act" data-scu-action="img-fullscreen" title="全屏">${ICONS.fullscreen}</button>
                 <button class="scu-img-act" data-scu-action="download-img" title="下载">${ICONS.download}</button>
+                <button class="scu-img-act" data-scu-action="regen-slot" title="重新生成">${ICONS.regen}</button>
+                <button class="scu-img-act" data-scu-action="open-prompt" title="修改提示词">${ICONS.edit}</button>
                 <button class="scu-img-act scu-img-act-danger" data-scu-action="img-delete-menu" title="删除">${REMOVE_MARK_ICON}</button>
             </div>
         </div>
@@ -1509,6 +1509,14 @@ function bindDelegation(): void {
         void regenCurrentImage(slot);
     }, true);
     document.addEventListener('click', (ev) => {
+        // 点图片框（.scu-img-frame）之外的任意位置：收起所有已打开的图片浮层。
+        // 图片框内的点击（折叠/全屏热区、按钮、菜单、下方空白）交由下面的分发处理，不在这里收。
+        const insideOverlay = (ev.target as HTMLElement).closest<HTMLElement>('.scu-img-frame');
+        if (!insideOverlay) {
+            document.querySelectorAll<HTMLElement>('.scu-img-frame[data-scu-actions-open]').forEach((f) => {
+                f.removeAttribute('data-scu-actions-open');
+            });
+        }
         const target = (ev.target as HTMLElement).closest<HTMLElement>('[data-scu-action]');
         if (!target) {
             return;
@@ -1540,27 +1548,45 @@ function bindDelegation(): void {
             void openPromptDialog(slot);
             return;
         }
-        if (action === 'img-zone-top') {
+        if (action === 'img-collapse') {
             toggleCollapse(slot);
             return;
         }
-        if (action === 'img-zone-bottom') {
-            return;
-        }
-        if (action === 'img-zone-mid') {
-            // 中间单击：手机开关菜单；电脑单击双击走重生成，单击不在这里动作（桌面用 hover）。
-            // 单击与双击区分：ev.detail 为 1 时延时确认，若这段时间内来了 dblclick 就撤销。
+        if (action === 'img-zone-fold' || action === 'img-zone-full') {
+            // 中间 72% 宽的两块热区：
+            //   按钮未显示时 → 点一下只显示按钮（不折叠、不进全屏）
+            //   按钮已显示时 → 折叠区(img-zone-fold)折叠；全屏区(img-zone-full)进全屏
+            // 单击与双击区分：ev.detail 为 1 时延时 230ms 确认，dblclick 会把 lastMidClick 清 0 取消掉。
             if (ev.detail >= 2) {
                 return;
             }
+            const frame = target.closest<HTMLElement>('.scu-img-frame');
+            if (!frame) {
+                return;
+            }
+            const act = action;
+            const slotRef = slot;
             const now = Date.now();
             lastMidClick = now;
-            const slotRef = slot;
             window.setTimeout(() => {
                 if (lastMidClick !== now) {
                     return;
                 }
-                toggleActionsMenu(slotRef);
+                // 按钮是否处于"已显示"状态：
+                //   手机 → data-scu-actions-open 属性（点热区 toggle 出来）
+                //   桌面 → 按钮本身已被 CSS 显示（hover/focus-within 让它 display:flex）
+                const foldBtn = frame.querySelector<HTMLElement>('.scu-img-fold');
+                const btnShown = !!foldBtn && getComputedStyle(foldBtn).display !== 'none';
+                const open = frame.hasAttribute('data-scu-actions-open') || btnShown;
+                if (!open) {
+                    toggleActionsMenu(slotRef);
+                    return;
+                }
+                if (act === 'img-zone-fold') {
+                    toggleCollapse(slotRef);
+                    return;
+                }
+                void openSlotFullscreen(slotRef).catch((err) => console.warn('[scu] 打开全屏失败:', err));
             }, 230);
             return;
         }

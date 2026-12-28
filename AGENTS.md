@@ -37,6 +37,7 @@ docs/
 ### css样式
 - 前缀约定：本项目 class/id 统一 `scu-`，日志 `[scu]`
 - 动态生成的样式用 `document.createElement('style')` 并限定作用域容器，禁止把 `<style>` 注入正文。
+- z-index：悬浮球2000000，大窗口类900000，弹窗类900010
 
 ### 视觉
 - UI图标用内联 SVG（`stroke` 风格，扁平）
@@ -44,7 +45,7 @@ docs/
   - `var(--SmartThemeBodyColor)` 主要文本色
   - `var(--SmartThemeEmColor)` 次要文本色
   - `var(--SmartThemeQuoteColor)` 着重色
-  - `var(--SmartThemeBlurTintColor)` 背景色
+  - `var(--SmartThemeBlurTintColor)` UI背景色
 
 ### 事件委托
 给父容器或 `document` 加 `click` 委托，用 `data-*` 属性 + `closest('[data-x]')` 分发。
@@ -69,8 +70,7 @@ root.addEventListener('click', (e) => {
   - **`main`**（下载分发用分支）：只放 `readme.md` + `manifest.json` + `dist/`
   - **`dev`**（完整源码）。
 - 版本更新流程：`dev` 上修改 → 本地 `npm run build` 验证 → commit + push 到 `dev`。
-- 推 `dev` 后，GitHub Actions会自动 build 并同步到 `main`。
-  - Actions 跑完90s左右才看得到 `main` 更新。
+- 推 `dev` 后，GitHub Actions会自动 build 并同步到 `main`，耗时约90s。
 
 ## 不越权
 - 用户说「给方案」就只给方案，别直接改。

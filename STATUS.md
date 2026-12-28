@@ -182,16 +182,21 @@ simplecomfy/
 ## 正文图片槽
 - 未出图：卡片样式，提示词**全文**显示（`pre-wrap` 保留换行）+ 「生成 / 编辑」按钮。编辑只改本次生成用词，不动正文标记。
 - 已出图：**只显示图片**，无边框无背景，不显示提示词和按钮；空状态块 CSS 隐藏。
-- 已出图的交互分区（图片框内绝对定位热区）：
+- 已出图的交互分区（图片框内绝对定位热区，中间 72% 宽；左右 14% 始终切图）：
   - 左右各 14% → 切上一版/下一版（**纯透明热区，无渐变阴影**）
-  - 上 30% → 折叠成一条细线 `------IMAGE------`；点细线展开（折叠态下折叠热区顶端 `^` 按钮只在菜单显示时可见）
-  - 下 30% → 空白（手机点这里落在菜单上会点中按钮；不再是 hover 触发区）
-  - 中间 72% → **桌面 hover 呼出菜单**；**手机单击开关菜单**（再点中间收起）
+  - 上方 0~20%（`.scu-img-zone-fold` / `img-zone-fold`）→ 按钮**已显示**时：折叠
+  - 中间 20%~70%（`.scu-img-zone-full` / `img-zone-full`）→ 按钮**已显示**时：进全屏
+  - 「按钮已显示」判据：手机看 `data-scu-actions-open`，桌面看折叠按钮的 `display !== 'none'`（hover/focus-within 显示，**不写属性**）
+  - 下方 70%~100% → **无点击热区**（那里有菜单栏，避免误触混淆）
+  - **按钮未显示时**：点上面两块热区任意处只显示按钮（不折叠、不进全屏）
+  - **点图片框 `.scu-img-frame` 之外** → 收起按钮（`data-scu-actions-open`）
+  - 折叠按钮 `.scu-img-fold`（`img-collapse`）在顶部居中、全屏按钮 `.scu-img-center-fullscreen`（`img-fullscreen`）在正中，均**透明底**、图标 17px 一样大，随 `data-scu-actions-open` / 桌面 hover 一起显隐
 - 已出图的图标与菜单显示分两种环境（`isTouchDevice()` 判 `(hover: none), (pointer: coarse)`）：
-  - **桌面**：`.scu-img-frame:hover` 触发（`@media (hover: hover)` 包住），左右浮现 `<` `>` 切图箭头、顶部 `^` 折叠箭头、底部操作菜单。
-  - **手机**：点中间热区（`img-zone-mid`）切换 `data-scu-actions-open` 属性，据此显示/隐藏顶部 `^` 与底部菜单。状态位挂在 `.scu-img-frame` 上。`toggleActionsMenu()` 非触屏设备直接 return，桌面不写成状态位。
-- **任意位置双击重生成**：`dblclick` 委托匹配 `.scu-img-frame`（不再只中间的 72%）；副作用：双击左右 14% 会先切一版再重生成、双击上 30% 会先折叠再重生成（属「任意位置双击」的固有取舍）。
-- 底部操作菜单 5 个图标：修改提示词 / 重新生成 / 全屏 / 下载 / 删除。**全屏从菜单点**（`img-fullscreen` → `openSlotFullscreen`），不再由中间单击触发。
+  - **桌面**：`.scu-img-frame:hover` 触发（`@media (hover: hover)` 包住），左右浮现 `<` `>` 切图箭头 + 顶部折叠 + 正中全屏 + 底部菜单。
+  - **手机**：点中间 72% 热区切换 `data-scu-actions-open`，据此显示/隐藏折叠、全屏与底部菜单。状态位挂在 `.scu-img-frame` 上。`toggleActionsMenu()` 非触屏设备直接 return，桌面不写成状态位。
+  - **点图片框外（`.scu-img-frame` 外）收起**：document click 委托开头判断点击目标不在 `.scu-img-frame` 内，就清掉所有 `data-scu-actions-open`（框内点到下方 70-100% 无热区也不收起）。
+- **任意位置双击重生成**：`dblclick` 委托匹配 `.scu-img-frame`；副作用：双击左右 14% 会先切一版再重生成（属「任意位置双击」的固有取舍）。
+- 底部操作菜单 4 个图标（顺序）：**下载 / 重绘 / 改提示词 / 删除**；重绘=当前提示词直接重生成（`regen-slot`），改提示词=弹窗编辑（`open-prompt`）。
 - **删除合并为一个 x 按钮**（`img-delete-menu` → `openImageDeleteMenu`）：弹窗一行四按钮——「当前图片 / 提示词 / 全部 / 取消」，均分整行；只有「取消」是反色（`scu-btn-primary`），其余是普通描边按钮。动作对应：当前图片（`deleteCurrentImageNoConfirm`，只删图片本体、正文标记留）/ 提示词（只删正文标记、图片留图库）/ 全部（删正文标记 + 删图本体）。「移出正文（detach）」功能已删除（`detachImageToStandalone` 一并移除）；旧的 3 个独立删除 action（`delete-img` / `detach-img` / `remove-prompt-img`）也已删除。
 - 版本序号 `m/n` 挂在 **`.scu-img-frame`** 里（不是槽体外层 `.scu-img-slot-body`）：外层是整行宽度，窄图时序号会飘到图片外面；挂 frame 上才贴着图片右下角。只有多版本（>1）才显示。
 - 单击/双击区分：中间单击开关菜单延迟 230ms 执行，`dblclick`（capture 阶段）触发重生成时把待执行的动作取消（`lastMidClick = 0`）。
@@ -248,9 +253,14 @@ simplecomfy/
   - **提示词遮罩上的滚轮走原生滚动，不缩放**：`wheel` 监听里 `ev.target.closest('.scu-fs-prompt')` 命中就直接 return（不 preventDefault），否则才缩放。
   - **提示词遮罩 z-index 必须高于左右换图热区**（遮罩 4 > 热区 2）：否则想在遮罩上选词 / 点复制，点击会被换图热区抢走，一点就换图。
   - 点其他任意位置（含图片四周留白）、Esc、右上角 × → 退出。
+  - **放大后单击图片无反应**（双击缩回 1 倍，不退出）；1 倍时单击图片仍退出。点图片外任意区域一律退出。
+  - **触屏设备不显示左右箭头**（`@media (hover: none), (pointer: coarse)` 下 `.scu-fs-zone-prev/next` 隐藏，靠滑动切图）。
+  - **工具栏顺序**：下载 / 缩小 / 放大 / 详情 / 删除。
   - **图片四周留白也算「其他位置」**，所以 `.scu-fs-img` 只占 90vw/88vh，不铺满。
   - **鼠标悬停指针**：未放大时 `cursor: default`（不显示放大镜）；放大后可拖拽时变 `grab`。
-- 先试 `requestFullscreen()`；在 TT 的 iframe 里实测被拒（`fullscreenElement` 仍为 null），退回窗口内 `position:fixed` 黑底覆盖层（z-index 2000020）。`fullscreenchange` 只监听「系统退出全屏」，不会误关覆盖层。
+- 先试 `requestFullscreen()`；在 TT 的 iframe 里实测被拒（`fullscreenElement` 仍为 null），退回窗口内 `position:fixed` 黑底覆盖层（z-index 900010，低于系统 toast 999999 让原生 toast 能盖在上面）。`fullscreenchange` 只监听「系统退出全屏」，不会误关覆盖层。
+- 全屏类覆盖层层级统一在 900000 段：`.scu-fs-ghost` 900000 < `.scu-fs` 900010 < `.scu-thumb-fs` 900020 < 全屏删除确认框 900030，都比系统 toast（`#toast-container` 999999）低。
+- 复制提示走原生 `window.toastr.success()`，不再自绘 toast。
 - 正文打开：先复制一张 `img` 贴到 body 上做放大过渡（`.scu-fs-ghost`），浮层立即挂上；关闭时缩回去（`fromRect`）。
   - **版本列表懒加载**：打开时只收集 stamp + 懒读回调（同图库），不再串行读所有版本原图，否则多版本时打开前会有明显卡顿。
   - **缩回起点用浮层图当前真实显示尺寸**（`scuImgRect()`），不能用 90vw×88vh 兜底——竖图/窄图会从一个大白框开始缩，视觉上白框闪一下。

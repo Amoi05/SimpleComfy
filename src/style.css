@@ -1693,26 +1693,17 @@
     right: 0;
 }
 
-/* 上半 30%：折叠 */
-.scu-img-zone-top {
+/* 中间 72% 宽的两块热区：上 20% 折叠，20%~70% 全屏，下 70% 无动作（那里有菜单栏） */
+.scu-img-zone-fold {
     top: 0;
-    height: 30%;
-    left: 30%;
-    right: 30%;
+    height: 20%;
+    left: 14%;
+    right: 14%;
 }
 
-/* 下半 30%：空白（手机点数字落在菜单上则点中按钮） */
-.scu-img-zone-bottom {
-    bottom: 0;
-    height: 30%;
-    left: 30%;
-    right: 30%;
-}
-
-/* 中间 72%：桌面 hover 呼出菜单；手机单击开关菜单（双击整图重生成） */
-.scu-img-zone-mid {
-    top: 30%;
-    bottom: 30%;
+.scu-img-zone-full {
+    top: 20%;
+    height: 50%;
     left: 14%;
     right: 14%;
 }
@@ -1748,29 +1739,77 @@
     transform: translateY(-50%);
 }
 
-.scu-img-zone-top .scu-img-zone-icon {
-    top: 4px;
+/* 顶部折叠按钮：浮在图片顶部居中，透明底 */
+.scu-img-fold {
+    position: absolute;
+    top: 6px;
     left: 50%;
     transform: translateX(-50%);
+    z-index: 3;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    background: transparent;
+    color: rgba(255, 255, 255, 0.92);
+    cursor: pointer;
 }
 
-/* 桌面鼠标 hover / 聚焦图片框：左右/顶部图标浮现（仅支持 hover 的设备） */
+.scu-img-fold svg {
+    width: 17px;
+    height: 17px;
+}
+
+/* 正中全屏按钮：浮在图片正中心，透明底，图标与折叠同大 */
+.scu-img-center-fullscreen {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    z-index: 3;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    background: transparent;
+    color: rgba(255, 255, 255, 0.92);
+    cursor: pointer;
+}
+
+.scu-img-center-fullscreen svg {
+    width: 17px;
+    height: 17px;
+}
+
+/* 桌面鼠标 hover / 聚焦图片框：浮现切图箭头、折叠、全屏、菜单（仅支持 hover 的设备） */
 @media (hover: hover) {
     .scu-img-frame:hover .scu-img-zone-prev .scu-img-zone-icon,
     .scu-img-frame:hover .scu-img-zone-next .scu-img-zone-icon,
-    .scu-img-frame:hover .scu-img-zone-top .scu-img-zone-icon,
     .scu-img-frame:focus-within .scu-img-zone-prev .scu-img-zone-icon,
-    .scu-img-frame:focus-within .scu-img-zone-next .scu-img-zone-icon,
-    .scu-img-frame:focus-within .scu-img-zone-top .scu-img-zone-icon {
+    .scu-img-frame:focus-within .scu-img-zone-next .scu-img-zone-icon {
         opacity: 1;
+    }
+    .scu-img-frame:hover .scu-img-fold,
+    .scu-img-frame:hover .scu-img-center-fullscreen,
+    .scu-img-frame:focus-within .scu-img-fold,
+    .scu-img-frame:focus-within .scu-img-center-fullscreen {
+        display: flex;
     }
 }
 
-/* 手机点击开关菜单：状态位挂在 frame 上，显示左右/顶部图标 */
+/* 手机点击开关浮层：状态位挂在 frame 上，显示切图箭头 / 折叠 / 全屏 / 菜单 */
 .scu-img-frame[data-scu-actions-open] .scu-img-zone-prev .scu-img-zone-icon,
-.scu-img-frame[data-scu-actions-open] .scu-img-zone-next .scu-img-zone-icon,
-.scu-img-frame[data-scu-actions-open] .scu-img-zone-top .scu-img-zone-icon {
+.scu-img-frame[data-scu-actions-open] .scu-img-zone-next .scu-img-zone-icon {
     opacity: 1;
+}
+
+.scu-img-frame[data-scu-actions-open] .scu-img-fold,
+.scu-img-frame[data-scu-actions-open] .scu-img-center-fullscreen {
+    display: flex;
 }
 
 /* 图标条：浮在图片底部居中，透明背景 + 白色描边图标 */
@@ -1974,9 +2013,9 @@
     background: rgba(0, 0, 0, 0.6);
 }
 
-/* 全屏看图里的删除确认框：要压在全屏覆盖层（z-index 2000020）之上 */
+/* 全屏看图里的删除确认框：要压在全屏覆盖层（z-index 900010）之上 */
 .scu-dialog-mask.scu-fs-confirm-mask {
-    z-index: 2000040;
+    z-index: 900030;
 }
 
 .scu-dialog {
@@ -2666,7 +2705,7 @@
 .scu-thumb-fs {
     position: fixed;
     inset: 0;
-    z-index: 2000030;
+    z-index: 900020;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -2707,7 +2746,7 @@
 .scu-fs {
     position: fixed;
     inset: 0;
-    z-index: 2000020;
+    z-index: 900010;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -2808,6 +2847,14 @@
 .scu-fs[data-scu-fs-multi='1'] .scu-fs-zone-prev,
 .scu-fs[data-scu-fs-multi='1'] .scu-fs-zone-next {
     display: flex;
+}
+
+/* 触屏设备（手机）：不显示左右箭头，靠滑动切图 */
+@media (hover: none), (pointer: coarse) {
+    .scu-fs[data-scu-fs-multi='1'] .scu-fs-zone-prev,
+    .scu-fs[data-scu-fs-multi='1'] .scu-fs-zone-next {
+        display: none;
+    }
 }
 
 .scu-fs-zone-prev,
@@ -3069,29 +3116,6 @@
     cursor: text;
 }
 
-/* 全屏看图内自绘「已复制」轻提示（系统 toastr 会被全屏覆盖层压住） */
-.scu-fs-toast {
-    position: fixed;
-    left: 50%;
-    bottom: 64px;
-    transform: translate(-50%, 8px);
-    z-index: 2000060;
-    padding: 6px 16px;
-    border-radius: 16px;
-    background: rgba(30, 30, 30, 0.92);
-    color: #fff;
-    font-size: 13px;
-    line-height: 1.5;
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity 0.18s, transform 0.18s;
-}
-
-.scu-fs-toast.scu-fs-toast-show {
-    opacity: 1;
-    transform: translate(-50%, 0);
-}
-
 .scu-fs-prompt.scu-fs-prompt-open {
     opacity: 1;
     transform: none;
@@ -3101,7 +3125,7 @@
 /* 从正文槽位放大到全屏时的过渡残影 */
 .scu-fs-ghost {
     position: fixed;
-    z-index: 2000019;
+    z-index: 900000;
     object-fit: contain;
     pointer-events: none;
     transition: left 0.17s ease, top 0.17s ease, width 0.17s ease, height 0.17s ease;
