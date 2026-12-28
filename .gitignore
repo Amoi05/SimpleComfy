@@ -26,5 +26,8 @@ yarn-error.log*
 /docs
 /.clinerules
 
+# 编辑器本地配置
+/.vscode
+
 # 旧的手动备份方式，已由 git 接管
 *.bak*
