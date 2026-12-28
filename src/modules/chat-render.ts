@@ -477,6 +477,7 @@ function buildFrameHtml(url: string): string {
             <div class="scu-img-zone scu-img-zone-next" data-scu-action="next-version" title="下一版"><span class="scu-img-zone-icon">${ICONS.next}</span></div>
             <div class="scu-img-zone scu-img-zone-fold" data-scu-action="img-zone-fold" title="折叠"></div>
             <div class="scu-img-zone scu-img-zone-full" data-scu-action="img-zone-full" title="全屏"></div>
+            <div class="scu-img-zone scu-img-zone-low" data-scu-action="img-zone-low" title="收起"></div>
             <div class="scu-img-fold" data-scu-action="img-collapse" title="折叠">${ICONS.collapse}</div>
             <div class="scu-img-center-fullscreen" data-scu-action="img-fullscreen" title="全屏">${ICONS.fullscreen}</div>
             <div class="scu-img-regen-status" data-scu-role="regen-status">
@@ -1587,6 +1588,23 @@ function bindDelegation(): void {
                     return;
                 }
                 void openSlotFullscreen(slotRef).catch((err) => console.warn('[scu] 打开全屏失败:', err));
+            }, 230);
+            return;
+        }
+        if (action === 'img-zone-low') {
+            // 下方 70%~100% 热区：手机点它开关按钮（未显示→显示；已显示→收起）。
+            // 桌面由 hover 控制，toggleActionsMenu 会直接 return，不写属性。
+            if (ev.detail >= 2) {
+                return;
+            }
+            const nowLow = Date.now();
+            lastMidClick = nowLow;
+            const slotLow = slot;
+            window.setTimeout(() => {
+                if (lastMidClick !== nowLow) {
+                    return;
+                }
+                toggleActionsMenu(slotLow);
             }, 230);
             return;
         }

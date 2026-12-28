@@ -186,9 +186,9 @@ simplecomfy/
   - 左右各 14% → 切上一版/下一版（**纯透明热区，无渐变阴影**）
   - 上方 0~20%（`.scu-img-zone-fold` / `img-zone-fold`）→ 按钮**已显示**时：折叠
   - 中间 20%~70%（`.scu-img-zone-full` / `img-zone-full`）→ 按钮**已显示**时：进全屏
+  - 下方 70%~100%（`.scu-img-zone-low` / `img-zone-low`）→ 手机点它开关按钮（未显示→显示；已显示→收起）；桌面无动作（`toggleActionsMenu` 非触屏直接 return）
   - 「按钮已显示」判据：手机看 `data-scu-actions-open`，桌面看折叠按钮的 `display !== 'none'`（hover/focus-within 显示，**不写属性**）
-  - 下方 70%~100% → **无点击热区**（那里有菜单栏，避免误触混淆）
-  - **按钮未显示时**：点上面两块热区任意处只显示按钮（不折叠、不进全屏）
+  - **按钮未显示时**：点上面三块热区任意处都只显示按钮（不折叠、不进全屏）
   - **点图片框 `.scu-img-frame` 之外** → 收起按钮（`data-scu-actions-open`）
   - 折叠按钮 `.scu-img-fold`（`img-collapse`）在顶部居中、全屏按钮 `.scu-img-center-fullscreen`（`img-fullscreen`）在正中，均**透明底**、图标 17px 一样大，随 `data-scu-actions-open` / 桌面 hover 一起显隐
 - 已出图的图标与菜单显示分两种环境（`isTouchDevice()` 判 `(hover: none), (pointer: coarse)`）：

@@ -1708,6 +1708,14 @@
     right: 14%;
 }
 
+/* 下方 70%~100%：手机点它显示/收起按钮（那里有菜单栏，按钮已显示时菜单在它上面） */
+.scu-img-zone-low {
+    top: 70%;
+    bottom: 0;
+    left: 14%;
+    right: 14%;
+}
+
 /* 热区上的提示图标：默认隐形，菜单显示时（桌面 hover / 手机点中间）才浮现 */
 .scu-img-zone-icon {
     position: absolute;
