@@ -10,7 +10,7 @@
 import { resyncSlots } from './chat-render';
 import { getSettings, saveSettings } from './config';
 import { downloadImageWithMeta, openFullscreenViewer, setJumpGalleryHook } from './fullscreen-viewer';
-import { rebuildIndex } from './rebuild-index';
+import { rebuildIndex, type RebuildPhase } from './rebuild-index';
 import {
     deletePngBackups,
     ensureFavoritesLoaded,
@@ -56,8 +56,10 @@ let filterDate = '';
 let filterKeyword = '';
 /** 已生效的关键词（点搜索按钮后从输入框写入；打字不即时筛）。 */
 let appliedKeyword = '';
-/** 内存里的搜索索引：stamp → 可搜索字段（进图库时全量载入一次）。 */
+/** 内存里的搜索索引：stamp → 可搜索字段（首次点搜索时懒加载一次）。 */
 let searchIndex: Map<number, SearchIndexEntry> = new Map();
+/** 搜索索引是否已加载：懒加载标记，避免重复读整表。 */
+let searchIndexLoaded = false;
 
 /** 是否只看收藏（收藏夹视图开关）。 */
 let favoritesOnly = false;
@@ -95,6 +97,23 @@ function keywordMatches(stamp: number, query: string): boolean {
     }
     const hay = `${entry.prompt} ${entry.model} ${entry.lora} ${entry.negative}`;
     return terms.every((t) => hay.includes(t));
+}
+
+/**
+ * 懒加载搜索索引：第一次真正需要关键词筛选时才读整表，之后走内存缓存。
+ * 失败只记日志并标记已加载（空索引），不阻断图库。
+ */
+async function ensureSearchIndex(): Promise<void> {
+    if (searchIndexLoaded) {
+        return;
+    }
+    try {
+        searchIndex = await loadSearchIndex();
+    } catch (err) {
+        console.warn('[scu] 读取搜索索引失败:', err);
+        searchIndex = new Map();
+    }
+    searchIndexLoaded = true;
 }
 
 /** 按当前筛选从全量里挑出展示集合。 */
@@ -389,8 +408,8 @@ async function doRebuildIndex(onDone: () => void): Promise<void> {
     }
     const mask = createRebuildProgress();
     try {
-        const r = await rebuildIndex((done, total) => {
-            updateRebuildProgress(mask, done, total);
+        const r = await rebuildIndex((phase, done, total) => {
+            updateRebuildProgress(mask, phase, done, total);
         });
         onDone();
         void resyncSlots();
@@ -400,6 +419,12 @@ async function doRebuildIndex(onDone: () => void): Promise<void> {
         }
         if (r.skipped) {
             parts.push(`跳过 ${r.skipped} 张`);
+        }
+        if (r.thumbsCreated) {
+            parts.push(`补缩略图 ${r.thumbsCreated} 张`);
+        }
+        if (r.thumbsDeleted) {
+            parts.push(`清理缩略图 ${r.thumbsDeleted} 张`);
         }
         toast(`重建索引完成：${parts.join('，')}`);
     } catch (err) {
@@ -538,25 +563,33 @@ function openPngCleanDialog(onDone: () => void): void {
     });
 }
 
-/** 建一个重建索引进度遮罩，返回遮罩元素。 */
+/** 建一个重建索引进度遮罩（两排进度条：重建索引 / 缩略图清洗），返回遮罩元素。 */
 function createRebuildProgress(): HTMLElement {
     const mask = document.createElement('div');
     mask.className = 'scu-dialog-mask';
     mask.innerHTML = `
         <div class="scu-dialog scu-dialog-sm">
             <div class="scu-dialog-title">重建索引中…</div>
-            <div class="scu-rebuild-bar"><div class="scu-rebuild-fill"></div></div>
-            <div class="scu-rebuild-text">准备中…</div>
+            <div class="scu-rebuild-row">
+                <div class="scu-rebuild-label">重建索引</div>
+                <div class="scu-rebuild-bar"><div class="scu-rebuild-fill" data-scu-fill="index"></div></div>
+                <div class="scu-rebuild-text" data-scu-text="index">准备中…</div>
+            </div>
+            <div class="scu-rebuild-row">
+                <div class="scu-rebuild-label">缩略图清洗</div>
+                <div class="scu-rebuild-bar"><div class="scu-rebuild-fill" data-scu-fill="thumb"></div></div>
+                <div class="scu-rebuild-text" data-scu-text="thumb">等待中…</div>
+            </div>
         </div>
     `;
     document.body.appendChild(mask);
     return mask;
 }
 
-/** 更新进度遮罩的进度条与文字。 */
-function updateRebuildProgress(mask: HTMLElement, done: number, total: number): void {
-    const fill = mask.querySelector<HTMLElement>('.scu-rebuild-fill');
-    const text = mask.querySelector<HTMLElement>('.scu-rebuild-text');
+/** 更新进度遮罩对应阶段的进度条与文字。 */
+function updateRebuildProgress(mask: HTMLElement, phase: RebuildPhase, done: number, total: number): void {
+    const fill = mask.querySelector<HTMLElement>(`[data-scu-fill="${phase}"]`);
+    const text = mask.querySelector<HTMLElement>(`[data-scu-text="${phase}"]`);
     const pct = total > 0 ? Math.round((done / total) * 100) : 100;
     if (fill) {
         fill.style.width = `${pct}%`;
@@ -749,12 +782,6 @@ async function loadItems(): Promise<void> {
     clearThumbCache();
     await ensureFavoritesLoaded();
     allItems = (await collectItems()).sort((a, b) => b.stamp - a.stamp);
-    try {
-        searchIndex = await loadSearchIndex();
-    } catch (err) {
-        console.warn('[scu] 读取搜索索引失败:', err);
-        searchIndex = new Map();
-    }
     applyFilter();
     try {
         presentThumbs = await listThumbKeys();
@@ -1090,7 +1117,8 @@ function bindGalleryActions(
             currentPage = 0;
             // 同步「清除筛选」按钮的可用状态（搜索后它才该可点）
             rerenderFilterBar();
-            refreshPage();
+            // 懒加载：第一次搜索才读搜索索引，读完再刷新
+            void ensureSearchIndex().then(() => refreshPage());
             return;
         }
         if (action === 'gallery-filter-clear') {
@@ -1281,7 +1309,7 @@ function bindGalleryActions(
             appliedKeyword = filterKeyword;
             currentPage = 0;
             rerenderFilterBar();
-            refreshPage();
+            void ensureSearchIndex().then(() => refreshPage());
         }
     });
 }

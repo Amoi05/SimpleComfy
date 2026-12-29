@@ -2089,6 +2089,19 @@
 }
 
 /* 重建索引进度条 */
+.scu-rebuild-row {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-bottom: 8px;
+}
+
+.scu-rebuild-label {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--SmartThemeBodyColor, #ddd);
+}
+
 .scu-rebuild-bar {
     height: 8px;
     border-radius: 4px;

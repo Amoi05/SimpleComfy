@@ -13,15 +13,21 @@
 
 import {
     buildSearchEntry,
+    deleteThumbBlob,
     listGroupTables,
     listTableKeys,
+    listThumbKeys,
     loadGalleryMap,
+    loadImageBlob,
     loadSearchIndex,
+    makeThumbnail,
     parseMdPrompt,
     promptHash,
     readBlobText,
     registerImage,
     saveSearchIndexMap,
+    saveThumbBlob,
+    scanImages,
     type SearchIndexEntry,
 } from './store';
 
@@ -76,10 +82,17 @@ export interface RebuildResult {
     alreadyIndexed: number;
     /** 因缺 user/char 等原因跳过的张数。 */
     skipped: number;
+    /** 补生成的缩略图张数。 */
+    thumbsCreated: number;
+    /** 清理掉的孤立缩略图张数。 */
+    thumbsDeleted: number;
 }
 
-/** 重建索引进度回调：已处理张数 / 总张数。 */
-export type RebuildProgress = (done: number, total: number) => void;
+/** 重建索引分两个阶段：先重建索引，再缩略图清洗。 */
+export type RebuildPhase = 'index' | 'thumb';
+
+/** 重建索引进度回调：阶段 / 已处理张数 / 总张数。 */
+export type RebuildProgress = (phase: RebuildPhase, done: number, total: number) => void;
 
 /**
  * 扫描所有分组目录，把不在 gallery.json 里的 webp 加入索引。
@@ -87,7 +100,7 @@ export type RebuildProgress = (done: number, total: number) => void;
  * 传入 onProgress 时逐张回调进度（图多时用于展示进度，避免看起来像卡死）。
  */
 export async function rebuildIndex(onProgress?: RebuildProgress): Promise<RebuildResult> {
-    const result: RebuildResult = { added: 0, alreadyIndexed: 0, skipped: 0 };
+    const result: RebuildResult = { added: 0, alreadyIndexed: 0, skipped: 0, thumbsCreated: 0, thumbsDeleted: 0 };
 
     const map = await loadGalleryMap();
 
@@ -124,7 +137,7 @@ export async function rebuildIndex(onProgress?: RebuildProgress): Promise<Rebuil
 
     const total = pending.length;
     let done = 0;
-    onProgress?.(done, total);
+    onProgress?.('index', done, total);
 
     // 第二遍：逐张注册（已在索引的直接计数，进度照走）
     const dirOwnerCache = new Map<string, { user: string; char: string } | null>();
@@ -142,7 +155,7 @@ export async function rebuildIndex(onProgress?: RebuildProgress): Promise<Rebuil
 
         if (indexed.has(stamp)) {
             result.alreadyIndexed++;
-            onProgress?.(done, total);
+            onProgress?.('index', done, total);
             continue;
         }
 
@@ -177,7 +190,7 @@ export async function rebuildIndex(onProgress?: RebuildProgress): Promise<Rebuil
         if (!owner) {
             console.warn('[scu] 重建索引：缺 user/char，跳过:', table, key);
             result.skipped++;
-            onProgress?.(done, total);
+            onProgress?.('index', done, total);
             continue;
         }
 
@@ -195,7 +208,7 @@ export async function rebuildIndex(onProgress?: RebuildProgress): Promise<Rebuil
             console.warn('[scu] 重建索引：登记失败:', table, key, err);
             result.skipped++;
         }
-        onProgress?.(done, total);
+        onProgress?.('index', done, total);
     }
 
     // 把本次扫描到的索引条目合并进现有整表，最后一次性写回 kv（同时刷新内存缓存）
@@ -205,6 +218,57 @@ export async function rebuildIndex(onProgress?: RebuildProgress): Promise<Rebuil
             merged.set(stamp, entry);
         }
         await saveSearchIndexMap(merged);
+    }
+
+    // 缩略图对账（重建索引阶段完成后才开始）：大图缺缩略图 → 补建；缩略图无对应大图 → 删除。
+    const images = await scanImages();
+    let thumbKeys: Set<number>;
+    try {
+        thumbKeys = await listThumbKeys();
+    } catch (err) {
+        console.warn('[scu] 重建索引：读取缩略图列表失败:', err);
+        thumbKeys = new Set<number>();
+    }
+    const missingThumbs: Array<{ stamp: number; ext: string }> = [];
+    for (const [stamp, ext] of images) {
+        if (!thumbKeys.has(stamp)) {
+            missingThumbs.push({ stamp, ext });
+        }
+    }
+    const orphanThumbs: number[] = [];
+    for (const stamp of thumbKeys) {
+        if (!images.has(stamp)) {
+            orphanThumbs.push(stamp);
+        }
+    }
+
+    const thumbTotal = missingThumbs.length + orphanThumbs.length;
+    let thumbDone = 0;
+    onProgress?.('thumb', thumbDone, thumbTotal);
+
+    for (const { stamp, ext } of missingThumbs) {
+        thumbDone++;
+        try {
+            const orig = await loadImageBlob(stamp, ext);
+            const thumb = await makeThumbnail(orig);
+            if (thumb) {
+                await saveThumbBlob(stamp, thumb);
+                result.thumbsCreated++;
+            }
+        } catch (err) {
+            console.warn('[scu] 重建索引：补缩略图失败:', stamp, err);
+        }
+        onProgress?.('thumb', thumbDone, thumbTotal);
+    }
+    for (const stamp of orphanThumbs) {
+        thumbDone++;
+        try {
+            await deleteThumbBlob(stamp);
+            result.thumbsDeleted++;
+        } catch (err) {
+            console.warn('[scu] 重建索引：删除孤立缩略图失败:', stamp, err);
+        }
+        onProgress?.('thumb', thumbDone, thumbTotal);
     }
 
     console.log('[scu] 重建索引完成:', result);
