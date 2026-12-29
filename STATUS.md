@@ -105,8 +105,14 @@
   - 「每页 N 张」存 localStorage（key `scu-gallery-pagesize`），刷新后保留；默认 20。
   - **缩略图尺寸 / 网格间距 / 圆角可调**（`scu-gallery-thumbsize` 默认 160px、`scu-gallery-gridgap` 默认 8px、`scu-gallery-radius` 默认 6px，都存 localStorage）：格子保持 1:1 方块，列宽 = 最大尺寸（`minmax(var(--scu-thumb-size), 1fr)`），圆角写进 `--scu-thumb-radius`。
   - **工具栏只留常用**（`galleryToolbarHtml()`）：常显 `◀ m/n ▶` + `跳到第[]页` + [打开文件夹（仅桌面，在刷新左边）] + 刷新 + 「更多 ▾」；「更多」里：① 重建索引 / 清理PNG备份 / 删除前确认 / 下载提示词 / 「外观」按钮（点它才展开每页张数 / 缩略图尺寸 / 网格间距 / 圆角 / 右下角按钮下拉框）② 分类搜索标题行 ③ 筛选框。原「共 X 张图片」计数行已移除。手机端不输出「打开文件夹」（`isMobileClient()`）。
-  - **图库格子右下角按钮模式**（`settings.galleryActionBtn`，`'none' | 'delete' | 'download'`，默认 `'delete'`；是它取代了旧的 `showDeleteBtn`）：`'delete'` 显示删除 x、`'download'` 同位置换成下载按钮（`gallery-download`，复用 `downloadImageWithMeta`，连同 `downloadMetaMd` 设置一起）、`'none'` 不显示。设置项是「外观」行末尾的下拉框（选项：不显示按钮 / 显示删除按钮 / 显示下载按钮，样式沿用 `scu-input`），改后 `refreshPage()` 重渲染。
+  - **图库格子右下角按钮模式**（`settings.galleryActionBtn`，`'none' | 'delete' | 'download'`，默认 `'delete'`；是它取代了旧的 `showDeleteBtn`）：`'delete'` 显示删除 x、`'download'` 同位置换成下载按钮（`gallery-download`，复用 `downloadImageWithMeta`，连同 `downloadMetaMd` 设置一起）、`'none'` 不显示。设置项是外观面板里「按钮显示」文字后的**三选一分段滑块**（顺序：删除 / 下载 / 不显示，样式对齐 `scu-gallery-confirm` 的 28px 高边框圆角，选中段用引号色高亮），改后 `refreshPage()` 重渲染。同行的「收藏」开关在滑块左边。
   - 「下载提示词」开关（`settings.downloadMetaMd`，原在设置面板「更多→生成」，已移到图库「更多」）复用 `scu-gallery-confirm` 滑块样式。
+  - **收藏夹**（`store.ts` 的 `toggleFavorite/isFavorite/ensureFavoritesLoaded` + `kv/index/favorites`）：
+    - 收藏 = stamp 集合，存 `index` 表的 `favorites` key（`number[]`），与 `gallery.json` 分开；内存里一份 `favoriteSet` 缓存，三处（正文图标条 / 全屏大图 / 图库格子）共用。收藏不删除图片。
+    - 三处收藏按钮都是星标（空心/实心 + `scu-fav-on` 高亮金色），正文图标条与大图工具栏都放**第一个**；图库格子星标在**右上角**（`background: transparent`，无压黑三角，只带 `drop-shadow` 保证浅底可见），与右下角删除/下载分开，受 `settings.showFavBtn` 控制（外观面板的「显示收藏按钮」开关，默认 true）。
+    - **收藏状态三处同步**：`toggleFavorite` 改完内存缓存后 `document.dispatchEvent(new CustomEvent('scu-favorites-changed'))`，三处各自监听并刷新自己的星标（正文遍历 `.scu-img-slot` 调 `updateFavBtn`；大图 `syncFavBtn`，关闭时 `removeEventListener`；图库用 `favSyncRefresh` 重渲染当前页）。
+    - **收藏的图不可删除**：各删除入口在动手前 `isFavorite(stamp)` → 是收藏就 toast 提示「这张图已收藏，取消收藏后才能删除」并 return（`gallery-ui.deleteItem`、`fullscreen-viewer.doDelete` 覆盖图库/正文大图、`chat-render.deleteCurrentImageNoConfirm` 与 `openImageDeleteMenu` 的「全部」分支）。「只删提示词」不删图，不受限。
+    - 工具栏「打开文件夹」左边是**收藏夹开关** `gallery-fav-mode`（手机端也有）：点一下切「只看收藏」视图（`favoritesOnly`，只显示收藏的图），再点退出；激活态金色高亮。`jumpToGallery`（从日志/大图跳过来）会关掉 `favoritesOnly` 避免看不到跳转结果。
   - **全屏删除**：见「图库删除」段。
   - **底部另有左右翻页大按钮**（`.scu-gallery-pager`）：复用 `gallery-prev/next` 委托，两个按钮平铺撑满一行；禁用态由 `updatePagerUi` 的通用选择器自动接管。
   - **「重建索引」按钮**（`rebuild-index.ts` / `rebuildIndex()`，刷新按钮左边）：扫所有分组目录，把**尚未写进 gallery.json 的时间戳命名 webp** 补登记（连接失败后手动塞图用）。
@@ -325,7 +331,10 @@ ImportTime: YYYY-MM-DD HH:mm:ss
 - 图标：方块停止 SVG（描边），红色 `#e66` 与失败态一致。
 
 ## 图库工具栏与存储路径
-- 工具栏一行两端对齐：左 `◀ m/n ▶ 跳到第[]页`、右 [打开文件夹(仅桌面)][刷新][更多 ▾]；「更多」展开后：① 重建索引 / 清理PNG备份 / 删除前确认 / 显示删除按钮 / 下载提示词 / 「显示」按钮 ② 显示子行（每页张数 / 缩略图尺寸 / 网格间距 / 圆角，默认收起，点「显示」才展开）③ 分类搜索标题行 ④ 候选框单独一行（user/char/日期），窄屏时只有候选框换行、标题行不散。
+- 工具栏一行两端对齐：左 `◀ [m] /n ▶`（页码输入框显示当前页号，右边 `/n` 固定总页数）；右一排 font-awesome 图标按钮 [收藏夹][打开文件夹(仅桌面)][刷新][外观][搜索][更多]。**外观 / 搜索 / 更多三个面板互斥**（点开一个自动收起另两个，`syncToolbarPanels()` 统一同步 `appearanceOpen`/`filterOpen`/`moreOpen`）。
+  - 外观面板：每页张数 / 缩略图尺寸 / 网格间距 / 圆角 / 右下角按钮下拉 / 显示收藏按钮开关。
+  - 搜索面板：分类搜索标题行（清除筛选按钮）+ 筛选栏（user/char/日期）。
+  - 更多面板：重建索引 / 清理PNG备份 / 删除前确认 / 下载提示词。
 - **`bindGalleryActions` 每个容器只绑一次**（`boundGalleryRoot`）：容器不随切页销毁，重复 bind 会让一个点击触发 N 次，「更多」被翻两次 = 看起来点不动。
 - **「删除前确认」是 `<label data-scu-action="gallery-confirm-label">`，点击由委托手动翻转 checkbox**：里面的 input 是 `pointer-events:none` + 零尺寸，靠 label 原生转发在嵌套面板里会失效（表现为选不了）。
 - **分类搜索栏用 grid 两列排**（`repeat(auto-fit, minmax(150px,1fr))` + 每项 `auto minmax(0,1fr)`），标签与下拉同 20px 行高才对齐；用 flex + inline 下拉曾出现「日期那格变竖排/上下错位」，别再改回 flex 行内布局。

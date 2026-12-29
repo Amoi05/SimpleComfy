@@ -894,6 +894,80 @@ export async function readBlobText(table: string, key: string): Promise<string |
     }
 }
 
+/** 收藏列表的 store key（index 表下，与 gallery.json 同级）。 */
+const FAVORITES_KEY = 'favorites';
+
+/** 收藏变化事件名（document 上广播，三处 UI 各自监听同步）。 */
+export const FAVORITES_CHANGED_EVENT = 'scu-favorites-changed';
+
+/** 读取收藏夹（stamp 数组）；没有或异常返回空数组。 */
+export async function loadFavorites(): Promise<number[]> {
+    try {
+        const store = await getStore();
+        const res = await store.tryGetJson({ namespace: NAMESPACE, table: T_INDEX, key: FAVORITES_KEY });
+        if (!res.found || !Array.isArray(res.value)) {
+            return [];
+        }
+        return res.value.filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
+    } catch (err) {
+        console.warn('[scu] 读取收藏夹失败:', err);
+        return [];
+    }
+}
+
+/** 保存收藏夹（stamp 数组）。 */
+export async function saveFavorites(list: number[]): Promise<void> {
+    const store = await getStore();
+    await store.setJson({ namespace: NAMESPACE, table: T_INDEX, key: FAVORITES_KEY, value: list });
+}
+
+/** 收藏夹内存缓存（stamp 集合）；三处共用同一份状态。 */
+const favoriteSet = new Set<number>();
+/** 收藏夹是否已从 store 载入过。 */
+let favoritesLoaded = false;
+
+/** 从 store 载入收藏夹到内存缓存（幂等，只载一次）。 */
+export async function ensureFavoritesLoaded(): Promise<void> {
+    if (favoritesLoaded) {
+        return;
+    }
+    favoritesLoaded = true;
+    const list = await loadFavorites();
+    favoriteSet.clear();
+    for (const s of list) {
+        favoriteSet.add(s);
+    }
+}
+
+/** 某张图是否已收藏（同步读内存缓存）。 */
+export function isFavorite(stamp: number): boolean {
+    return favoriteSet.has(stamp);
+}
+
+/** 收藏夹全部 stamp（同步读内存缓存，拷贝一份）。 */
+export function getFavoriteStamps(): number[] {
+    return [...favoriteSet];
+}
+
+/**
+ * 切换某张图的收藏状态：已收藏→取消，未收藏→收藏；改动立即写回 store。
+ * 返回切换后的状态（true=已收藏）。
+ */
+export async function toggleFavorite(stamp: number): Promise<boolean> {
+    await ensureFavoritesLoaded();
+    let next: boolean;
+    if (favoriteSet.has(stamp)) {
+        favoriteSet.delete(stamp);
+        next = false;
+    } else {
+        favoriteSet.add(stamp);
+        next = true;
+    }
+    void saveFavorites([...favoriteSet]).catch((err) => console.warn('[scu] 保存收藏夹失败:', err));
+    document.dispatchEvent(new CustomEvent(FAVORITES_CHANGED_EVENT));
+    return next;
+}
+
 /** 读取分组映射；没有返回空对象。 */
 export async function loadGalleryMap(): Promise<GalleryMap> {
     try {

@@ -12,7 +12,7 @@
  */
 
 import { getSettings } from './config';
-import { loadImageBlob, loadMetaMd, parseMdMeta, stampHasPng } from './store';
+import { ensureFavoritesLoaded, isFavorite, loadImageBlob, loadMetaMd, parseMdMeta, stampHasPng, toggleFavorite, FAVORITES_CHANGED_EVENT } from './store';
 
 export interface FsItem {
     stamp: number;
@@ -168,6 +168,9 @@ const ICON_ZOOM_OUT = '<svg viewBox="0 0 24 24" width="20" height="20" fill="non
 const ICON_CLOVER = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="4"/><circle cx="16" cy="8" r="4"/><circle cx="8" cy="16" r="4"/><circle cx="16" cy="16" r="4"/></svg>';
 /** 跳转图标（外链箭头）。 */
 const ICON_JUMP = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6"/><path d="M20 4 11 13"/><path d="M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4"/></svg>';
+/** 收藏星标（空心 / 实心）。 */
+const ICON_STAR = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6-5.4-3-5.4 3 1.2-6L3.3 9.3l6.1-.7z"/></svg>';
+const ICON_STAR_FILLED = '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6-5.4-3-5.4 3 1.2-6L3.3 9.3l6.1-.7z"/></svg>';
 
 /** 全屏删除确认框：确认返回 true（样式仿图库删除确认框）。 */
 function confirmDeleteDialog(): Promise<boolean> {
@@ -292,6 +295,7 @@ export function openFullscreenViewer(opts: FsOptions): void {
         <div class="scu-fs-zone scu-fs-zone-next" title="下一张">${ICON_NEXT}</div>
         <div class="scu-fs-counter"></div>
         <div class="scu-fs-toolbar">
+            <button class="scu-fs-tool scu-fs-fav" title="收藏">${ICON_STAR}</button>
             <button class="scu-fs-tool scu-fs-download" title="下载图片">${ICON_DOWNLOAD}</button>
             <button class="scu-fs-tool scu-fs-zoom-out" title="缩小">${ICON_ZOOM_OUT}</button>
             <button class="scu-fs-tool scu-fs-zoom-in" title="放大">${ICON_ZOOM_IN}</button>
@@ -378,6 +382,31 @@ export function openFullscreenViewer(opts: FsOptions): void {
         applyTransform(false);
     };
 
+    /* ---------- 收藏 ---------- */
+    const favEl = root.querySelector('.scu-fs-fav') as HTMLButtonElement;
+    /** 同步收藏按钮图标到当前图（items[idx]）。 */
+    const syncFavBtn = (): void => {
+        if (!favEl) {
+            return;
+        }
+        const it = items[idx];
+        const fav = !!it && isFavorite(it.stamp);
+        favEl.classList.toggle('scu-fav-on', fav);
+        favEl.title = fav ? '取消收藏' : '收藏';
+        favEl.innerHTML = fav ? ICON_STAR_FILLED : ICON_STAR;
+    };
+    favEl?.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        const it = items[idx];
+        if (!it) {
+            return;
+        }
+        void toggleFavorite(it.stamp).then(syncFavBtn);
+    });
+    /** 别处切换收藏时，同步本大图里的星标。 */
+    const onFavChanged = (): void => syncFavBtn();
+    document.addEventListener(FAVORITES_CHANGED_EVENT, onFavChanged);
+
     /* ---------- 下载 ---------- */
     const downloadEl = root.querySelector('.scu-fs-download') as HTMLButtonElement;
     const doDownload = async (): Promise<void> => {
@@ -413,6 +442,10 @@ export function openFullscreenViewer(opts: FsOptions): void {
     const doDelete = async (): Promise<void> => {
         const it = items[idx];
         if (!it) {
+            return;
+        }
+        if (isFavorite(it.stamp)) {
+            window.toastr?.warning?.('这张图已收藏，取消收藏后才能删除');
             return;
         }
         if (!opts.onDelete) {
@@ -706,6 +739,7 @@ export function openFullscreenViewer(opts: FsOptions): void {
         if (!it) {
             return;
         }
+        await ensureFavoritesLoaded();
         // 切到别的图后就不再「缩回打开时那张图的位置」——位置对不上，硬缩会闪白框
         if (target !== opts.index) {
             root.scuFrom = undefined;
@@ -740,6 +774,7 @@ export function openFullscreenViewer(opts: FsOptions): void {
         root.dataset.scuFsReady = '1';
         // 换图重置缩放与平移
         resetZoom(false);
+        syncFavBtn();
     };
 
     const step = (dir: 1 | -1): void => {
@@ -758,6 +793,7 @@ export function openFullscreenViewer(opts: FsOptions): void {
     };
 
     root.scuCleanup = () => {
+        document.removeEventListener(FAVORITES_CHANGED_EVENT, onFavChanged);
         ownedUrls.forEach((u) => URL.revokeObjectURL(u));
         ownedUrls.clear();
         const last = items[idx];

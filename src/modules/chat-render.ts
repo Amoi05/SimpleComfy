@@ -15,6 +15,8 @@ import { getSettings } from './config';
 import { cancelTask, enqueueTask, findActiveTaskByGroup, getTaskStatus } from './generation';
 import { downloadImageWithMeta, isFullscreenViewerOpen, openFullscreenViewer, type FsItem } from './fullscreen-viewer';
 import {
+    ensureFavoritesLoaded,
+    isFavorite,
     loadImageBlob,
     loadMetaMd,
     parseMdPrompt,
@@ -24,6 +26,8 @@ import {
     scanImages,
     setVersionToStamp,
     stepVersion,
+    toggleFavorite,
+    FAVORITES_CHANGED_EVENT,
 } from './store';
 import { ctx, eventTypes, onEvent } from './st';
 
@@ -438,6 +442,19 @@ export function applyEmbedMaxHeight(): void {
     document.documentElement.style.setProperty('--scu-embed-max-h', `${px}px`);
 }
 
+/** 按收藏夹状态同步图片框里收藏按钮的图标（实心/空心）与 title。 */
+function updateFavBtn(slot: HTMLElement): void {
+    const btn = slot.querySelector<HTMLElement>('.scu-img-act-fav');
+    if (!btn) {
+        return;
+    }
+    const stamp = slot.dataset.scuStamp ? parseInt(slot.dataset.scuStamp, 10) : 0;
+    const fav = stamp > 0 && isFavorite(stamp);
+    btn.classList.toggle('scu-fav-on', fav);
+    btn.title = fav ? '取消收藏' : '收藏';
+    btn.innerHTML = fav ? ICONS.starFilled : ICONS.star;
+}
+
 /** 显示「这是第几张 / 共几张」，并按可用性禁用切换按钮。current 是下标。 */
 function updateVersionBar(slot: HTMLElement, versions: number[], current: number): void {
     // 挂在图片框上，不是槽体外层：外层是整行宽度，窄图时序号会飘到图外面
@@ -466,6 +483,8 @@ const ICONS = {
     next: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>',
     collapse: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 15 6-6 6 6"/></svg>',
     fullscreen: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg>',
+    star: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6-5.4-3-5.4 3 1.2-6L3.3 9.3l6.1-.7z"/></svg>',
+    starFilled: '<svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6-5.4-3-5.4 3 1.2-6L3.3 9.3l6.1-.7z"/></svg>',
 };
 
 /** 已出图时，把图片框整个重建进 body（首次出图、从空态长出图时用）。 */
@@ -485,6 +504,7 @@ function buildFrameHtml(url: string): string {
                 <button class="scu-img-regen-stop" data-scu-action="stop-slot" title="停止生成">${CARD_STOP_ICON}</button>
             </div>
             <div class="scu-img-actions" data-scu-role="img-actions">
+                <button class="scu-img-act scu-img-act-fav" data-scu-action="fav-img" title="收藏">${ICONS.star}</button>
                 <button class="scu-img-act" data-scu-action="download-img" title="下载">${ICONS.download}</button>
                 <button class="scu-img-act" data-scu-action="regen-slot" title="重新生成">${ICONS.regen}</button>
                 <button class="scu-img-act" data-scu-action="open-prompt" title="修改提示词">${ICONS.edit}</button>
@@ -531,6 +551,7 @@ async function renderVersion(slot: HTMLElement, stamp: number, ext: string, grou
         return;
     }
     applyCardStyle(slot);
+    await ensureFavoritesLoaded();
     let url: string;
     try {
         const blob = await loadImageBlob(stamp, ext);
@@ -553,6 +574,7 @@ async function renderVersion(slot: HTMLElement, stamp: number, ext: string, grou
         }
         slot.classList.remove('scu-img-loading', 'scu-img-collapsed');
         updateVersionBar(slot, group.versions, group.current);
+        updateFavBtn(slot);
         return;
     }
     // 已经有图片框：只换 src，不重建 DOM（序列号、热区、图标条都不动，避免闪一下）
@@ -574,6 +596,7 @@ async function renderVersion(slot: HTMLElement, stamp: number, ext: string, grou
     stopSlotTimer(slot);
     renderSlotStatus(slot, 'idle');
     updateVersionBar(slot, group.versions, group.current);
+    updateFavBtn(slot);
     if (resuming) {
         // 直接把计时器接着往下走：重渲染只换了图，生成任务和秒数没断
         const startedAt = Date.now() - elapsed * 1000;
@@ -783,6 +806,20 @@ async function openPromptDialog(slot: HTMLElement): Promise<void> {
             startSlotGeneration(slot, value);
         }
     });
+}
+
+/** 轻提示：优先走酒馆 toastr。 */
+function showWarnToast(msg: string): void {
+    try {
+        const t = window.toastr;
+        if (typeof t?.warning === 'function') {
+            t.warning(msg);
+            return;
+        }
+    } catch {
+        /* ignore */
+    }
+    console.warn('[scu]', msg);
 }
 
 /** 生成失败弹个错误提示：走酒馆 toastr，退回浏览器原生 alert。 */
@@ -1085,6 +1122,10 @@ async function deleteCurrentImageNoConfirm(slot: HTMLElement): Promise<void> {
     if (!stamp) {
         return;
     }
+    if (isFavorite(stamp)) {
+        showWarnToast('这张图已收藏，取消收藏后才能删除');
+        return;
+    }
     try {
         const present = await scanImages();
         const ext = present.get(stamp) ?? 'webp';
@@ -1134,6 +1175,10 @@ async function openImageDeleteMenu(slot: HTMLElement): Promise<void> {
     if (choice === 'remove-prompt-drop') {
         // 删正文标记 + 删图片本体
         const stamp = slot.dataset.scuStamp ? parseInt(slot.dataset.scuStamp, 10) : 0;
+        if (stamp && isFavorite(stamp)) {
+            showWarnToast('这张图已收藏，取消收藏后才能删除');
+            return;
+        }
         try {
             await deleteMarkFromChat(slot);
         } catch (err) {
@@ -1620,6 +1665,13 @@ function bindDelegation(): void {
             void regenCurrentImage(slot);
             return;
         }
+        if (action === 'fav-img') {
+            const stamp = slot.dataset.scuStamp ? parseInt(slot.dataset.scuStamp, 10) : 0;
+            if (stamp) {
+                void toggleFavorite(stamp).then(() => updateFavBtn(slot));
+            }
+            return;
+        }
         if (action === 'download-img') {
             const stamp = slot.dataset.scuStamp ? parseInt(slot.dataset.scuStamp, 10) : 0;
             if (stamp) {
@@ -1652,6 +1704,13 @@ function bindDelegation(): void {
 export function initChatRender(): void {
     bindDelegation();
     applyEmbedMaxHeight();
+    void ensureFavoritesLoaded();
+    // 收藏状态变了（任意一处切换）：同步所有正文槽位上的收藏按钮
+    document.addEventListener(FAVORITES_CHANGED_EVENT, () => {
+        document.querySelectorAll<HTMLElement>('.scu-img-slot').forEach((s) => {
+            updateFavBtn(s);
+        });
+    });
     const types = eventTypes();
     const refresh = (): void => {
         window.setTimeout(() => {

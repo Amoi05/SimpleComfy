@@ -13,6 +13,8 @@ import { downloadImageWithMeta, openFullscreenViewer, setJumpGalleryHook } from 
 import { rebuildIndex } from './rebuild-index';
 import {
     deletePngBackups,
+    ensureFavoritesLoaded,
+    isFavorite,
     listThumbKeys,
     loadGalleryMap,
     loadImageBlob,
@@ -24,6 +26,8 @@ import {
     removeImageRecord,
     saveThumbBlob,
     scanImages,
+    toggleFavorite,
+    FAVORITES_CHANGED_EVENT,
 } from './store';
 
 /** 图库里的一张图。 */
@@ -46,6 +50,9 @@ let filterUser = '';
 let filterChar = '';
 let filterDate = '';
 
+/** 是否只看收藏（收藏夹视图开关）。 */
+let favoritesOnly = false;
+
 /** 一天的时间戳字符串（YYYY-MM-DD），按本地时区取。 */
 function stampToDay(stamp: number): string {
     const d = new Date(stamp);
@@ -67,6 +74,9 @@ export function setGallerySwitchHook(fn: () => void): void {
 /** 按当前筛选从全量里挑出展示集合。 */
 function applyFilter(): void {
     items = allItems.filter((it) => {
+        if (favoritesOnly && !isFavorite(it.stamp)) {
+            return false;
+        }
         if (filterUser && it.user !== filterUser) {
             return false;
         }
@@ -88,9 +98,11 @@ export function jumpToGallery(user: string, char: string, date = ''): void {
     filterUser = user;
     filterChar = char;
     filterDate = date;
+    favoritesOnly = false;
     filterOpen = true;
-    // 从日志跳过来是为了看筛选结果，顺手把「更多」打开（分类搜索栏在里面）
-    moreOpen = true;
+    // 从日志跳过来是为了看筛选结果，顺手展开搜索面板（筛选栏在里面）
+    moreOpen = false;
+    appearanceOpen = false;
     currentPage = 0;
     switchToGalleryHook?.();
 }
@@ -281,6 +293,12 @@ const CLOSE_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" s
 /** 下载图标（向下箭头 + 托盘），跟全屏工具栏的下载图标同款。 */
 const DOWNLOAD_ICON =
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 12 5 5 5-5"/><path d="M5 21h14"/></svg>';
+/** 收藏星标（空心）。 */
+const STAR_ICON =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6-5.4-3-5.4 3 1.2-6L3.3 9.3l6.1-.7z"/></svg>';
+/** 收藏星标（实心）。 */
+const STAR_FILLED_ICON =
+    '<svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6-5.4-3-5.4 3 1.2-6L3.3 9.3l6.1-.7z"/></svg>';
 
 /** 确认框：确认返回 true。 */
 function confirmDialog(title: string, message: string): Promise<boolean> {
@@ -524,6 +542,10 @@ function revokeAll(): void {
 
 /** 删除图库里的一张图，并通知正文槽位刷新。confirm=false 时不弹窗直接删。 */
 async function deleteItem(it: GalleryItem, onDone: () => void, confirm = true): Promise<void> {
+    if (isFavorite(it.stamp)) {
+        toast('这张图已收藏，取消收藏后才能删除', true);
+        return;
+    }
     if (confirm) {
         const ok = await confirmDialog('删除这张图？', '图片、参数和正文里的记录会一起删除，无法恢复。');
         if (!ok) {
@@ -677,6 +699,7 @@ let presentThumbs = new Set<number>();
 /** 扫描图库条目（重扫盘），并刷新缩略图索引缓存。 */
 async function loadItems(): Promise<void> {
     revokeAll();
+    await ensureFavoritesLoaded();
     allItems = (await collectItems()).sort((a, b) => b.stamp - a.stamp);
     applyFilter();
     try {
@@ -693,8 +716,13 @@ async function loadItems(): Promise<void> {
  */
 async function renderCurrentPage(container: HTMLElement): Promise<void> {
     if (!items.length) {
-        const filtering = !!(filterUser || filterChar || filterDate);
-        container.innerHTML = `<div class="scu-hint scu-gallery-empty">${filtering ? '没有符合筛选条件的图片' : '还没有生成过图片'}</div>`;
+        const filtering = !!(filterUser || filterChar || filterDate || favoritesOnly);
+        const msg = favoritesOnly && allItems.length
+            ? '还没有收藏的图片'
+            : filtering
+              ? '没有符合筛选条件的图片'
+              : '还没有生成过图片';
+        container.innerHTML = `<div class="scu-hint scu-gallery-empty">${msg}</div>`;
         return;
     }
     // 页码夹在合法范围内
@@ -716,6 +744,14 @@ async function renderCurrentPage(container: HTMLElement): Promise<void> {
         }
         return '';
     };
+    // 右上角收藏星标：受设置 showFavBtn 控制；已收藏显示实心
+    const favBtn = (idx: number, it: GalleryItem): string => {
+        if (!getSettings().showFavBtn) {
+            return '';
+        }
+        const fav = isFavorite(it.stamp);
+        return `<button class="scu-gallery-fav${fav ? ' scu-fav-on' : ''}" data-scu-action="gallery-fav" data-scu-gallery-idx="${idx}" title="${fav ? '取消收藏' : '收藏'}">${fav ? STAR_FILLED_ICON : STAR_ICON}</button>`;
+    };
     const pending: { idx: number; it: GalleryItem }[] = [];
     pageItems.forEach((it, i) => {
         const idx = start + i;
@@ -725,6 +761,7 @@ async function renderCurrentPage(container: HTMLElement): Promise<void> {
             <div class="scu-gallery-cell" data-scu-gallery-idx="${idx}">
                 <div class="scu-gallery-thumb" data-scu-role="thumb">
                     <img class="scu-gallery-img" src="${cached}" alt="" data-scu-gallery-img="${idx}">
+                    ${favBtn(idx, it)}
                     ${cellBtn(idx)}
                 </div>
             </div>
@@ -735,6 +772,7 @@ async function renderCurrentPage(container: HTMLElement): Promise<void> {
         cells.push(`
             <div class="scu-gallery-cell" data-scu-gallery-idx="${idx}">
                 <div class="scu-gallery-thumb" data-scu-role="thumb">
+                    ${favBtn(idx, it)}
                     ${cellBtn(idx)}
                 </div>
             </div>
@@ -796,13 +834,13 @@ function updatePagerUi(scope: ParentNode): void {
     const total = items.length;
     const totalPages = Math.max(1, Math.ceil(total / pageSize));
     const page = Math.min(Math.max(currentPage, 0), totalPages - 1);
-    const filtering = !!(filterUser || filterChar || filterDate);
+    const filtering = !!(filterUser || filterChar || filterDate || favoritesOnly);
     const countText = filtering ? `共 ${total} 张（已筛选，全库 ${allItems.length} 张）` : `共 ${total} 张图片`;
     scope.querySelectorAll<HTMLElement>('[data-scu-role="gallery-count"]').forEach((el) => {
         el.textContent = countText;
     });
     scope.querySelectorAll<HTMLElement>('[data-scu-role="gallery-pageno"]').forEach((el) => {
-        el.textContent = `${page + 1} / ${totalPages}`;
+        el.textContent = `/ ${totalPages}`;
     });
     scope.querySelectorAll<HTMLButtonElement>('[data-scu-action="gallery-prev"]').forEach((el) => {
         el.disabled = page <= 0;
@@ -811,7 +849,7 @@ function updatePagerUi(scope: ParentNode): void {
         el.disabled = page >= totalPages - 1;
     });
     scope.querySelectorAll<HTMLInputElement>('[data-scu-role="gallery-jump"]').forEach((el) => {
-        el.value = '';
+        el.value = String(page + 1);
         el.max = String(totalPages);
     });
     // 每页张数 / 缩略图尺寸 / 网格间距框始终回显当前值，避免刷新后空白
@@ -834,6 +872,26 @@ let currentRefresh: (() => void) | null = null;
 /** 删除后重新渲染当前显示的图库网格（内嵌页或独立面板）。 */
 function refreshCurrentGrid(): void {
     currentRefresh?.();
+}
+
+/** 同步三个互斥面板（外观 / 搜索 / 更多）的显示与按钮高亮。 */
+function syncToolbarPanels(root: HTMLElement): void {
+    const set = (sel: string, open: boolean): void => {
+        const el = root.querySelector<HTMLElement>(sel);
+        if (el) {
+            el.style.display = open ? '' : 'none';
+        }
+    };
+    set('.scu-gallery-appearance', appearanceOpen);
+    set('.scu-gallery-search', filterOpen);
+    set('.scu-gallery-more-panel', moreOpen);
+    root.querySelector('.scu-gallery-appearance-btn')?.classList.toggle('scu-open', appearanceOpen);
+    root.querySelector('.scu-gallery-more-btn')?.classList.toggle('scu-open', moreOpen);
+    const filterBtn = root.querySelector('.scu-gallery-filter-btn');
+    if (filterBtn) {
+        const hasFilter = !!(filterUser || filterChar || filterDate);
+        filterBtn.classList.toggle('scu-gallery-filter-active', filterOpen || hasFilter);
+    }
 }
 
 /**
@@ -882,6 +940,26 @@ function bindGalleryActions(
             );
             return;
         }
+        if (action === 'gallery-fav') {
+            // 阻止冒泡到缩略图，避免收藏又打开大图
+            ev.stopPropagation();
+            const idx = parseInt(el.dataset.scuGalleryIdx ?? '-1', 10);
+            const it = items[idx];
+            if (!it) {
+                return;
+            }
+            void toggleFavorite(it.stamp).then((fav) => {
+                const btn = el as HTMLElement;
+                btn.classList.toggle('scu-fav-on', fav);
+                btn.title = fav ? '取消收藏' : '收藏';
+                btn.innerHTML = fav ? STAR_FILLED_ICON : STAR_ICON;
+                // 在「只看收藏」视图里取消收藏后要刷新，让这张图消失
+                if (favoritesOnly) {
+                    refreshPage();
+                }
+            });
+            return;
+        }
         if (action === 'gallery-prev') {
             ev.stopPropagation();
             if (currentPage > 0) {
@@ -903,11 +981,50 @@ function bindGalleryActions(
         }
         if (action === 'gallery-filter-toggle') {
             ev.stopPropagation();
-            filterOpen = !filterOpen;
-            const bar = root.querySelector('.scu-gallery-filter') as HTMLElement | null;
-            if (bar) {
-                bar.style.display = filterOpen ? '' : 'none';
+            const next = !filterOpen;
+            filterOpen = next;
+            appearanceOpen = false;
+            moreOpen = false;
+            syncToolbarPanels(root);
+            // 第一次展开搜索面板时，把筛选栏 HTML 生出来（之前为空槽）
+            if (next) {
+                const slot = root.querySelector('.scu-gallery-filter-slot');
+                if (slot && !slot.querySelector('.scu-gallery-filter')) {
+                    slot.innerHTML = filterBarHtml();
+                }
             }
+            return;
+        }
+        if (action === 'gallery-action-mode') {
+            ev.stopPropagation();
+            const v = el.dataset.scuActionVal;
+            if (v !== 'none' && v !== 'download' && v !== 'delete') {
+                return;
+            }
+            const s = getSettings();
+            if (s.galleryActionBtn === v) {
+                return;
+            }
+            s.galleryActionBtn = v;
+            saveSettings(s);
+            // 分段高亮立即切换
+            root.querySelectorAll<HTMLElement>('.scu-gallery-action-opt').forEach((o) => {
+                o.classList.toggle('scu-gallery-action-on', o.dataset.scuActionVal === v);
+            });
+            refreshPage();
+            return;
+        }
+        if (action === 'gallery-fav-toggle') {
+            ev.stopPropagation();
+            favoritesOnly = !favoritesOnly;
+            currentPage = 0;
+            const btn = root.querySelector('.scu-gallery-fav-mode');
+            if (btn) {
+                btn.classList.toggle('scu-open', favoritesOnly);
+                btn.classList.toggle('scu-gallery-filter-active', favoritesOnly);
+                btn.classList.toggle('scu-gallery-fav-active', favoritesOnly);
+            }
+            refreshPage();
             return;
         }
         if (action === 'gallery-filter-clear') {
@@ -949,42 +1066,35 @@ function bindGalleryActions(
         if (action === 'gallery-more-toggle') {
             ev.stopPropagation();
             moreOpen = !moreOpen;
-            const panel = root.querySelector('.scu-gallery-more') as HTMLElement | null;
-            const btn = el as HTMLElement;
-            if (panel) {
-                panel.style.display = moreOpen ? '' : 'none';
-            }
-            btn.classList.toggle('scu-open', moreOpen);
+            appearanceOpen = false;
+            filterOpen = false;
+            syncToolbarPanels(root);
             return;
         }
         if (action === 'gallery-appearance-toggle') {
             ev.stopPropagation();
             appearanceOpen = !appearanceOpen;
-            const row = root.querySelector('.scu-gallery-appearance') as HTMLElement | null;
-            const btn = el as HTMLElement;
-            if (row) {
-                row.style.display = appearanceOpen ? '' : 'none';
-            }
-            btn.classList.toggle('scu-open', appearanceOpen);
+            filterOpen = false;
+            moreOpen = false;
+            syncToolbarPanels(root);
         }
     }, true);
 
     root.addEventListener('change', (ev) => {
         const el = ev.target as HTMLElement;
-        if (el.dataset.scuSetting === 'galleryActionBtn' && el instanceof HTMLSelectElement) {
-            ev.stopPropagation();
-            const s = getSettings();
-            const v = el.value;
-            s.galleryActionBtn = v === 'none' || v === 'download' ? v : 'delete';
-            saveSettings(s);
-            refreshPage();
-            return;
-        }
         if (el.dataset.scuSetting === 'downloadMetaMd' && el instanceof HTMLInputElement) {
             ev.stopPropagation();
             const s = getSettings();
             s.downloadMetaMd = el.checked;
             saveSettings(s);
+            return;
+        }
+        if (el.dataset.scuSetting === 'showFavBtn' && el instanceof HTMLInputElement) {
+            ev.stopPropagation();
+            const s = getSettings();
+            s.showFavBtn = el.checked;
+            saveSettings(s);
+            refreshPage();
             return;
         }
         if (el.dataset.scuRole === 'gallery-radius') {
@@ -1072,6 +1182,9 @@ function bindGalleryActions(
             if (Number.isFinite(n) && n >= 1) {
                 currentPage = Math.min(n - 1, totalPages - 1);
                 refreshPage();
+            } else {
+                // 输入非法：回显成当前页
+                updatePagerUi(root);
             }
         }
     });
@@ -1088,18 +1201,16 @@ export function deleteConfirmToggleHtml(): string {
     `;
 }
 
-/** 图库右下角按钮模式下拉框：【不显示按钮】【显示删除按钮】【显示下载按钮】。 */
+/** 图库右下角按钮模式：三选一分段滑块【删除】【下载】【不显示】。 */
 function galleryActionSelectHtml(): string {
     const cur = getSettings().galleryActionBtn;
-    const opt = (v: string, label: string): string =>
-        `<option value="${v}"${cur === v ? ' selected' : ''}>${label}</option>`;
+    const seg = (v: string, label: string): string =>
+        `<button class="scu-gallery-action-opt${cur === v ? ' scu-gallery-action-on' : ''}" data-scu-action="gallery-action-mode" data-scu-action-val="${v}">${label}</button>`;
     return `
-        <span class="scu-gallery-action-field" title="每张图右下角显示什么按钮">
-            <select class="scu-input scu-gallery-action-select" data-scu-setting="galleryActionBtn">
-                ${opt('none', '不显示按钮')}
-                ${opt('delete', '显示删除按钮')}
-                ${opt('download', '显示下载按钮')}
-            </select>
+        <span class="scu-gallery-action-seg" title="每张图右下角显示什么按钮">
+            ${seg('delete', '删除')}
+            ${seg('download', '下载')}
+            ${seg('none', '不显示')}
         </span>
     `;
 }
@@ -1115,6 +1226,17 @@ function downloadMetaToggleHtml(): string {
     `;
 }
 
+/** 图库「显示收藏按钮」开关 HTML（同删除前确认样式）。 */
+function showFavToggleHtml(): string {
+    return `
+        <label class="scu-gallery-confirm" data-scu-action="gallery-confirm-label" title="图库格子右上角显示收藏星标">
+            <input type="checkbox" data-scu-setting="showFavBtn" ${getSettings().showFavBtn ? 'checked' : ''}>
+            <span class="scu-lora-switch-track"><span class="scu-lora-switch-knob"></span></span>
+            <span class="scu-gallery-confirm-text">收藏</span>
+        </label>
+    `;
+}
+
 /** 刷新按钮（font-awesome 图标）。 */
 const REFRESH_ICON = '<i class="fa-solid fa-rotate-right"></i>';
 
@@ -1126,13 +1248,14 @@ const REBUILD_ICON =
 const CLEAN_PNG_ICON =
     '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M9 11l6 6"/><path d="M15 11l-6 6"/></svg>';
 
-/** 放大镜图标（筛选）。 */
-const SEARCH_ICON =
-    '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>';
+/** 放大镜图标（搜索按钮，font-awesome）。 */
+const SEARCH_ICON = '<i class="fa-solid fa-magnifying-glass"></i>';
 
-/** 外观图标（调色板，示意缩略图尺寸/圆角）。 */
-const APPEARANCE_ICON =
-    '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r="1"/><circle cx="17.5" cy="10.5" r="1"/><circle cx="8.5" cy="7.5" r="1"/><circle cx="6.5" cy="12.5" r="1"/><path d="M12 2a10 10 0 1 0 0 20 2 2 0 0 0 2-2 2 2 0 0 1 2-2h2a4 4 0 0 0 4-4 10 10 0 0 0-10-10Z"/></svg>';
+/** 外观按钮图标（调色板，font-awesome）。 */
+const APPEARANCE_ICON = '<i class="fa-solid fa-palette"></i>';
+
+/** 「更多」按钮图标（省略号，font-awesome）。 */
+const MORE_ICON = '<i class="fa-solid fa-ellipsis"></i>';
 
 /** HTML 转义（筛选下拉的选项文本 / 值）。 */
 function escapeHtml(s: string): string {
@@ -1194,14 +1317,10 @@ function filterBarHtml(): string {
     `;
 }
 
-/** 下拉箭头图标（「更多」按钮用，展开时旋转 180°）。 */
-const CARET_ICON =
-    '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>';
-
 /**
  * 图库顶部工具栏 HTML（内嵌页使用）。
- * 常显：左 [◀ m/n ▶ 跳到第 ( ) 页]  右 [刷新][更多 ▾]
- * 「更多」展开后：打开文件夹 / 重建索引 / 每页张数 / 缩略图尺寸 / 网格间距 / 删除前确认 / 分类搜索
+ * 常显：左 [◀ (m) /n ▶]  右 [收藏夹][打开文件夹][刷新][外观][搜索][更多]
+ * 三个面板（外观 / 搜索 / 更多）互斥展开。
  */
 export function galleryToolbarHtml(): string {
     const hasFilter = !!(filterUser || filterChar || filterDate);
@@ -1212,36 +1331,29 @@ export function galleryToolbarHtml(): string {
                     <button class="scu-btn scu-btn-icon" data-scu-action="gallery-prev" title="上一页">
                         <i class="fa-solid fa-chevron-left"></i>
                     </button>
+                    <input class="scu-input scu-input-num scu-gallery-jump scu-no-spin" type="number" min="1" data-scu-role="gallery-jump" title="直接跳到第几页">
                     <span class="scu-hint scu-gallery-pageno" data-scu-role="gallery-pageno">1 / 1</span>
                     <button class="scu-btn scu-btn-icon" data-scu-action="gallery-next" title="下一页">
                         <i class="fa-solid fa-chevron-right"></i>
                     </button>
-                    <label class="scu-gallery-num-field">跳到第
-                        <input class="scu-input scu-input-num scu-gallery-jump scu-no-spin" type="number" min="1" data-scu-role="gallery-jump">
-                        <span>页</span>
-                    </label>
                 </div>
                 <div class="scu-gallery-row-right">
+                    <button class="scu-btn scu-btn-icon scu-gallery-fav-mode${favoritesOnly ? ' scu-open scu-gallery-filter-active' : ''}" data-scu-action="gallery-fav-toggle" title="只看收藏（收藏夹）">
+                        <i class="fa-solid fa-star"></i>
+                    </button>
                     ${
                         isMobileClient()
                             ? ''
                             : `<button class="scu-btn scu-btn-icon scu-gallery-opendir" data-scu-action="gallery-open-dir" title="打开图片文件夹">${OPEN_DIR_ICON}</button>`
                     }
                     <button class="scu-btn scu-btn-icon scu-gallery-refresh" data-scu-action="gallery-refresh" title="刷新">${REFRESH_ICON}</button>
-                    <button class="scu-btn scu-gallery-more-btn${moreOpen ? ' scu-open' : ''}" data-scu-action="gallery-more-toggle" title="更多设置">
-                        <span>更多</span>${CARET_ICON}
-                    </button>
+                    <button class="scu-btn scu-btn-icon scu-gallery-appearance-btn${appearanceOpen ? ' scu-open' : ''}" data-scu-action="gallery-appearance-toggle" title="外观设置">${APPEARANCE_ICON}</button>
+                    <button class="scu-btn scu-btn-icon scu-gallery-filter-btn${filterOpen || hasFilter ? ' scu-gallery-filter-active' : ''}" data-scu-action="gallery-filter-toggle" title="搜索筛选">${SEARCH_ICON}</button>
+                    <button class="scu-btn scu-btn-icon scu-gallery-more-btn${moreOpen ? ' scu-open' : ''}" data-scu-action="gallery-more-toggle" title="更多设置">${MORE_ICON}</button>
                 </div>
             </div>
-            <div class="scu-gallery-more"${moreOpen ? '' : ' style="display:none"'}>
+            <div class="scu-gallery-more scu-gallery-appearance"${appearanceOpen ? '' : ' style="display:none"'}>
                 <div class="scu-gallery-more-row">
-                    <button class="scu-btn scu-gallery-rebuild" data-scu-action="rebuild-index" title="把目录里未入索引的图补登记">${REBUILD_ICON}<span>重建索引</span></button>
-                    <button class="scu-btn scu-gallery-cleanpng" data-scu-action="clean-png" title="清理原始 png 备份存档">${CLEAN_PNG_ICON}<span>清理PNG备份</span></button>
-                    ${deleteConfirmToggleHtml()}
-                    ${downloadMetaToggleHtml()}
-                    <button class="scu-btn scu-gallery-appearance-btn${appearanceOpen ? ' scu-open' : ''}" data-scu-action="gallery-appearance-toggle" title="调整图库外观">${APPEARANCE_ICON}<span>外观</span></button>
-                </div>
-                <div class="scu-gallery-more-row scu-gallery-appearance"${appearanceOpen ? '' : ' style="display:none"'}>
                     <label class="scu-gallery-num-field">每页显示
                         <input class="scu-input scu-input-num scu-gallery-jump scu-no-spin" type="number" min="1" data-scu-role="gallery-pagesize">
                         <span>张</span>
@@ -1258,15 +1370,28 @@ export function galleryToolbarHtml(): string {
                         <input class="scu-input scu-input-num scu-gallery-jump scu-no-spin" type="number" min="0" max="40" data-scu-role="gallery-radius">
                         <span>px</span>
                     </label>
+                </div>
+                <div class="scu-gallery-more-row">
+                    <span class="scu-gallery-num-field">按钮显示</span>
+                    ${showFavToggleHtml()}
                     ${galleryActionSelectHtml()}
                 </div>
+            </div>
+            <div class="scu-gallery-more scu-gallery-search"${filterOpen ? '' : ' style="display:none"'}>
                 <div class="scu-gallery-more-row scu-gallery-filter-head">
-                    <button class="scu-btn scu-btn-icon scu-gallery-filter-btn${hasFilter ? ' scu-gallery-filter-active' : ''}" data-scu-action="gallery-filter-toggle" title="分类搜索">${SEARCH_ICON}</button>
                     <span class="scu-hint">分类搜索</span>
                     <button class="scu-btn scu-gallery-filter-clear" data-scu-action="gallery-filter-clear"${hasFilter ? '' : ' disabled'}>清除筛选</button>
                 </div>
                 <div class="scu-gallery-filter-slot">
-                    ${hasFilter || filterOpen ? filterBarHtml() : ''}
+                    ${filterOpen || hasFilter ? filterBarHtml() : ''}
+                </div>
+            </div>
+            <div class="scu-gallery-more scu-gallery-more-panel"${moreOpen ? '' : ' style="display:none"'}>
+                <div class="scu-gallery-more-row">
+                    <button class="scu-btn scu-gallery-rebuild" data-scu-action="rebuild-index" title="把目录里未入索引的图补登记">${REBUILD_ICON}<span>重建索引</span></button>
+                    <button class="scu-btn scu-gallery-cleanpng" data-scu-action="clean-png" title="清理原始 png 备份存档">${CLEAN_PNG_ICON}<span>清理PNG备份</span></button>
+                    ${deleteConfirmToggleHtml()}
+                    ${downloadMetaToggleHtml()}
                 </div>
             </div>
         </div>
@@ -1301,6 +1426,15 @@ let inlineGrid: HTMLElement | null = null;
 
 /** 已经绑定过事件委托的容器：容器不会随切页销毁，重复 bind 会让每个点击触发多次（更多开关被翻两次 = 点不动）。 */
 let boundGalleryRoot: HTMLElement | null = null;
+
+/** 当前挂载的图库页「只重渲染当前页」刷新函数；收藏变化时用它同步星标。 */
+let favSyncRefresh: (() => void) | null = null;
+
+/** 收藏在任意处变化时，重渲染图库当前页，星标状态跟着更新。 */
+function onGalleryFavoritesChanged(): void {
+    favSyncRefresh?.();
+}
+document.addEventListener(FAVORITES_CHANGED_EVENT, onGalleryFavoritesChanged);
 
 /** 把图库挂到设置面板的容器里（不创建独立面板，含工具栏）。 */
 export function mountGallery(container: HTMLElement): void {
@@ -1351,7 +1485,7 @@ export function mountGallery(container: HTMLElement): void {
         const hasFilter = !!(filterUser || filterChar || filterDate);
         const btn = container.querySelector('.scu-gallery-filter-btn');
         if (btn) {
-            btn.classList.toggle('scu-gallery-filter-active', hasFilter);
+            btn.classList.toggle('scu-gallery-filter-active', filterOpen || hasFilter);
         }
         const clearBtn = container.querySelector<HTMLButtonElement>('.scu-gallery-filter-clear');
         if (clearBtn) {
@@ -1363,6 +1497,7 @@ export function mountGallery(container: HTMLElement): void {
     // 刷新按钮 / 删除后 / 首次挂载：重扫盘并清缓存
     const refreshAll = (): void => run(true);
     currentRefresh = refreshAll;
+    favSyncRefresh = refreshPage;
     // 同一容器只绑一次，避免切页往返后同一个点击被处理多次
     if (boundGalleryRoot !== container) {
         boundGalleryRoot = container;
@@ -1380,6 +1515,7 @@ export function unmountGallery(): void {
     revokeAll();
     inlineGrid = null;
     currentRefresh = null;
+    favSyncRefresh = null;
 }
 
 /** 刷新图库页。 */

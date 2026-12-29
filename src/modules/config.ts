@@ -57,6 +57,8 @@ export interface ScuSettings {
     confirmDelete: boolean;
     /** 图库每张图右下角显示的按钮：none=不显示，delete=删除按钮，download=下载按钮。 */
     galleryActionBtn: GalleryActionBtn;
+    /** 图库格子右上角是否显示收藏（星标）按钮，默认 true。 */
+    showFavBtn: boolean;
     /** 删除正文中提示词时是否弹确认框，默认 true。 */
     confirmDeletePrompt: boolean;
     /** 下载图片时是否连带下载提示词 md，默认 false（不勾选只下图片本体）。 */
@@ -77,7 +79,7 @@ export interface ScuSettings {
 const NAMESPACE = 'SimpleComfy';
 
 /** 插件版本，与 manifest.json 的 version 保持一致，显示在设置面板标签栏右侧。 */
-export const PLUGIN_VERSION = '0.2.2';
+export const PLUGIN_VERSION = '0.2.3';
 
 /** 工作流定义的内存缓存（启动时从 store 载入；null 表示还没载入）。 */
 let workflowsCache: WorkflowConfig[] | null = null;
@@ -95,6 +97,7 @@ function defaults(): ScuSettings {
         defaultHeight: 1024,
         confirmDelete: true,
         galleryActionBtn: 'delete',
+        showFavBtn: true,
         confirmDeletePrompt: true,
         downloadMetaMd: false,
         promptCardStyle: 'full',
@@ -125,6 +128,7 @@ export function getSettings(): ScuSettings {
                 raw.galleryActionBtn === 'none' || raw.galleryActionBtn === 'download' || raw.galleryActionBtn === 'delete'
                     ? raw.galleryActionBtn
                     : d.galleryActionBtn,
+            showFavBtn: typeof raw.showFavBtn === 'boolean' ? raw.showFavBtn : d.showFavBtn,
             confirmDeletePrompt: typeof raw.confirmDeletePrompt === 'boolean' ? raw.confirmDeletePrompt : d.confirmDeletePrompt,
             downloadMetaMd: typeof raw.downloadMetaMd === 'boolean' ? raw.downloadMetaMd : d.downloadMetaMd,
             promptCardStyle:
