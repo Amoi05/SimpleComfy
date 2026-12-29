@@ -45,7 +45,9 @@ function tasksHtml(list: GenTask[]): string {
         const canCancel = t.status === 'queued' || t.status === 'running';
         const note = t.error ? `<span class="scu-hint scu-err">${escapeHtml(t.error)}</span>` : '';
         const time = new Date(t.createdAt).toLocaleTimeString();
-        // 耗时：只对真正开始生成过（有 startedAt）的已结束任务标注
+        // 耗时：
+        // - 已结束且有 startedAt：显示固定耗时（起止差）。
+        // - 生成中且有 startedAt：显示实时已画秒数，由 mountQueue 的 1s 定时器更新其文本。
         const isFinished = t.status === 'done' || t.status === 'failed' || t.status === 'canceled';
         let elapsed = '';
         if (isFinished && t.startedAt) {
@@ -54,6 +56,9 @@ function tasksHtml(list: GenTask[]): string {
             if (text) {
                 elapsed = `<span class="scu-hint scu-queue-elapsed">耗时 ${text}</span>`;
             }
+        } else if (t.status === 'running' && t.startedAt) {
+            const text = formatElapsed((Date.now() - t.startedAt) / 1000);
+            elapsed = `<span class="scu-hint scu-queue-elapsed" data-scu-role="elapsed" data-started-at="${t.startedAt}">已画 ${text}</span>`;
         }
         return `
             <div class="scu-queue-row scu-queue-${t.status}">
@@ -88,6 +93,24 @@ function tasksHtml(list: GenTask[]): string {
 
 let unsub: (() => void) | null = null;
 let containerEl: HTMLElement | null = null;
+let elapsedTimer: number | null = null;
+
+/** 每秒更新「进行中」running 行的已画秒数文本（只改文本，不重建列表，避免闪烁/打断交互）。 */
+function tickElapsed(): void {
+    if (!containerEl) {
+        return;
+    }
+    containerEl.querySelectorAll<HTMLElement>('[data-scu-role="elapsed"]').forEach((el) => {
+        const startedAt = el.dataset.startedAt ? parseInt(el.dataset.startedAt, 10) : 0;
+        if (!startedAt) {
+            return;
+        }
+        const text = formatElapsed((Date.now() - startedAt) / 1000);
+        if (text) {
+            el.textContent = `已画 ${text}`;
+        }
+    });
+}
 
 /** 把排队页挂到指定容器，并订阅队列变化。 */
 export function mountQueue(container: HTMLElement): void {
@@ -98,12 +121,17 @@ export function mountQueue(container: HTMLElement): void {
             container.innerHTML = tasksHtml(list);
         }
     });
+    elapsedTimer = window.setInterval(tickElapsed, 1000);
 }
 
 /** 卸载排队页订阅。 */
 export function unmountQueue(): void {
     unsub?.();
     unsub = null;
+    if (elapsedTimer !== null) {
+        window.clearInterval(elapsedTimer);
+        elapsedTimer = null;
+    }
     containerEl = null;
 }
 

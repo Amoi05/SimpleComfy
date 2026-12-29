@@ -104,20 +104,37 @@ export function getQueueSnapshot(): { queued: number; running: number; list: Gen
     };
 }
 
-/** 提交一个新任务到队列。 */
-export function enqueueTask(opts: Omit<GenTask, 'id' | 'status' | 'createdAt'>): string {
+/**
+ * 提交一个新任务到队列。
+ *
+ * 返回值：
+ * - `{ id, duplicate: false }`：新建并入队成功，`id` 是新任务 id。
+ * - `{ id, duplicate: true }`：同 groupHash 已有活跃任务，未入队，`id` 是那个活跃任务 id。
+ * - `null`：预检失败（没选工作流），未入队。
+ *
+ * 查重与入队在这里原子完成：调用方不需要（也不该）自己先查重。
+ */
+export function enqueueTask(opts: Omit<GenTask, 'id' | 'status' | 'createdAt'>): { id: string; duplicate: boolean } | null {
+    // 先查重：同位置（groupHash）已有活跃任务就直接返回它，省掉深拷贝工作流。
+    if (opts.groupHash) {
+        const active = findActiveTaskByGroup(opts.groupHash);
+        if (active) {
+            return { id: active.id, duplicate: true };
+        }
+    }
     // 按下生成这一刻就把当前工作流快照下来（深拷贝），排到时按这份生图，
     // 避免排队期间切换工作流导致排到的任务用了新工作流。
     const cfg = getActiveWorkflow(getSettings());
-    const workflowSnapshot = cfg
-        ? {
-              name: cfg.name,
-              workflow: cloneWorkflow(cfg.workflow),
-              randomizeKeys: cfg.randomizeKeys
-                  ? (JSON.parse(JSON.stringify(cfg.randomizeKeys)) as Record<string, string[]>)
-                  : undefined,
-          }
-        : undefined;
+    if (!cfg) {
+        return null;
+    }
+    const workflowSnapshot = {
+        name: cfg.name,
+        workflow: cloneWorkflow(cfg.workflow),
+        randomizeKeys: cfg.randomizeKeys
+            ? (JSON.parse(JSON.stringify(cfg.randomizeKeys)) as Record<string, string[]>)
+            : undefined,
+    };
     const task: GenTask = {
         ...opts,
         workflowSnapshot,
@@ -128,7 +145,7 @@ export function enqueueTask(opts: Omit<GenTask, 'id' | 'status' | 'createdAt'>):
     tasks.push(task);
     notify();
     void pump();
-    return task.id;
+    return { id: task.id, duplicate: false };
 }
 
 /** 清掉已完成/失败/已取消的任务记录。 */
@@ -458,6 +475,7 @@ async function runTask(task: GenTask): Promise<void> {
             await registerImage(task.groupHash, stamp, user, char);
         }
 
+        cancelFlags.delete(task.id);
         task.status = 'done';
         task.result = entry;
         task.finishedAt = Date.now();

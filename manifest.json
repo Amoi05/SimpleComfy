@@ -6,7 +6,7 @@
     "js": "dist/index.js",
     "css": "dist/style.css",
     "author": "AMOI",
-    "version": "0.2.3",
+    "version": "0.2.4",
     "homePage": "",
     "auto_update": false
 }

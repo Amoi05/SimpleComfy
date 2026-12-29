@@ -79,7 +79,7 @@ export interface ScuSettings {
 const NAMESPACE = 'SimpleComfy';
 
 /** 插件版本，与 manifest.json 的 version 保持一致，显示在设置面板标签栏右侧。 */
-export const PLUGIN_VERSION = '0.2.3';
+export const PLUGIN_VERSION = '0.2.4';
 
 /** 工作流定义的内存缓存（启动时从 store 载入；null 表示还没载入）。 */
 let workflowsCache: WorkflowConfig[] | null = null;

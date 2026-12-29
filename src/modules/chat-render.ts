@@ -12,7 +12,7 @@
  */
 
 import { getSettings } from './config';
-import { cancelTask, enqueueTask, findActiveTaskByGroup, getTaskStatus } from './generation';
+import { cancelTask, enqueueTask, findActiveTaskByGroup, getTaskStatus, subscribe as subscribeQueue, type GenTask } from './generation';
 import { downloadImageWithMeta, isFullscreenViewerOpen, openFullscreenViewer, type FsItem } from './fullscreen-viewer';
 import {
     ensureFavoritesLoaded,
@@ -236,11 +236,7 @@ function buildSlot(mark: ImageMark, mesId: number, index: number): HTMLElement {
     updateSlotSize(slot);
     // 卡片可能是重建的（酒馆消息 DOM 被重置），若这个位置还有活跃任务，把排队/生成中状态接回来，
     // 否则卡片看起来「变回未排队」，用户会再点一次（虽然入队已查重，但状态显示不该丢）。
-    const active = findActiveTaskByGroup(promptHash(slot.dataset.scuMarkPrompt ?? ''));
-    if (active) {
-        slot.dataset.scuTaskId = active.id;
-        resumeSlotStatus(slot, active);
-    }
+    restoreActiveStatus(slot);
     return slot;
 }
 
@@ -398,7 +394,6 @@ function stopSlotTimer(slot: HTMLElement): void {
         window.clearInterval(parseInt(t, 10));
         delete slot.dataset.scuTimer;
     }
-    delete slot.dataset.scuStartedAt;
 }
 
 /**
@@ -412,7 +407,6 @@ function resumeSlotStatus(slot: HTMLElement, task: { status: string; startedAt?:
     if (task.status === 'running' && task.startedAt) {
         const startedAt = task.startedAt;
         const elapsed = (Date.now() - startedAt) / 1000;
-        slot.dataset.scuStartedAt = String(startedAt);
         renderSlotStatus(slot, 'running', elapsed);
         const timer = window.setInterval(() => {
             if (!slot.isConnected) {
@@ -425,6 +419,65 @@ function resumeSlotStatus(slot: HTMLElement, task: { status: string; startedAt?:
         return;
     }
     renderSlotStatus(slot, 'queued');
+}
+
+/**
+ * 队列变化时，按每个任务的最新状态刷新正文里所有卡片（订阅驱动，全局只订阅一次）。
+ *
+ * 这是「正文卡片 ↔ 队列」的唯一同步入口：任务状态（排队/生成/完成/失败/取消）一变，
+ * notify() 就把它推到这里，卡片据此渲染，因此和排队页面（同样订阅 tasks）天然一致。
+ */
+function refreshAllSlotsFromQueue(list: GenTask[]): void {
+    const byId = new Map(list.map((t) => [t.id, t] as const));
+    document.querySelectorAll<HTMLElement>('.scu-img-slot').forEach((slot) => {
+        const hash = promptHash(slot.dataset.scuMarkPrompt ?? '');
+        // 1) 同位置仍有活跃任务（排队/生成中）→ 接回对应状态（秒数由 resumeSlotStatus 的计时器续上）
+        const active = findActiveTaskByGroup(hash);
+        if (active) {
+            slot.dataset.scuTaskId = active.id;
+            resumeSlotStatus(slot, active);
+            return;
+        }
+        // 2) 没有活跃任务：若卡片绑过某个任务，按它当前终态刷一次（只刷一次，避免重复出图/重渲染）
+        const taskId = slot.dataset.scuTaskId;
+        if (!taskId) {
+            return;
+        }
+        const task = byId.get(taskId);
+        if (!task) {
+            // 任务已被清除（clearFinished）：卡片不再挂着任务，清掉绑定即可
+            delete slot.dataset.scuTaskId;
+            return;
+        }
+        if (task.status === 'queued' || task.status === 'running') {
+            // 理论上上面 findActive 会命中；这里兜底（例如已请求取消但还没真取消）
+            resumeSlotStatus(slot, task);
+            return;
+        }
+        // 终态：done / failed / canceled。用 scuSettledTaskId 记录已处理，避免重复触发。
+        if (slot.dataset.scuSettledTaskId === taskId) {
+            return;
+        }
+        slot.dataset.scuSettledTaskId = taskId;
+        delete slot.dataset.scuTaskId;
+        stopSlotTimer(slot);
+        if (task.status === 'done') {
+            renderSlotStatus(slot, 'idle');
+            void showImageInSlot(slot).then(() => {
+                // 出图正常显示出来了才折叠；读图失败退回空卡片就别折
+                if (slot.dataset.scuCollapse === '1' && slot.classList.contains('scu-img-has')) {
+                    slot.classList.add('scu-img-collapsed');
+                }
+            });
+        } else if (task.status === 'canceled') {
+            renderSlotStatus(slot, 'failed', 0, '已取消');
+        } else {
+            // failed
+            const msg = task.error || '失败';
+            showGenError(msg);
+            renderSlotStatus(slot, 'failed', 0, `失败：${msg}`);
+        }
+    });
 }
 
 /** 设置里「默认尺寸」变了之后，正文里所有没出图的卡片跟着刷新。 */
@@ -562,9 +615,7 @@ async function renderVersion(slot: HTMLElement, stamp: number, ext: string, grou
         resetSlotToEmpty(slot);
         return;
     }
-    // 切版本/重渲染前先记下是否在生成中：状态要保住，不能被 idle 冲掉（下面末尾恢复）
-    const resuming = slot.classList.contains('scu-img-loading');
-    const elapsed = slot.dataset.scuStartedAt ? (Date.now() - parseInt(slot.dataset.scuStartedAt, 10)) / 1000 : 0;
+    // 切版本/重渲染前不再手工记 resuming：末尾统一用 restoreActiveStatus 按任务状态恢复。
     const oldUrl = slot.dataset.scuSlotUrl ?? '';
     // 已经在显示同一张图：别再换一次 src（新的 objectURL 会触发重解码，视觉上抖一下）。
     // 只更新版本条等状态，不动图片。
@@ -575,6 +626,7 @@ async function renderVersion(slot: HTMLElement, stamp: number, ext: string, grou
         slot.classList.remove('scu-img-loading', 'scu-img-collapsed');
         updateVersionBar(slot, group.versions, group.current);
         updateFavBtn(slot);
+        restoreActiveStatus(slot);
         return;
     }
     // 已经有图片框：只换 src，不重建 DOM（序列号、热区、图标条都不动，避免闪一下）
@@ -597,21 +649,8 @@ async function renderVersion(slot: HTMLElement, stamp: number, ext: string, grou
     renderSlotStatus(slot, 'idle');
     updateVersionBar(slot, group.versions, group.current);
     updateFavBtn(slot);
-    if (resuming) {
-        // 直接把计时器接着往下走：重渲染只换了图，生成任务和秒数没断
-        const startedAt = Date.now() - elapsed * 1000;
-        slot.dataset.scuStartedAt = String(startedAt);
-        renderSlotStatus(slot, 'running', elapsed);
-        const timer = window.setInterval(() => {
-            if (!slot.isConnected) {
-                stopSlotTimer(slot);
-                return;
-            }
-            const secs = (Date.now() - startedAt) / 1000;
-            renderSlotStatus(slot, 'running', secs);
-        }, 1000);
-        slot.dataset.scuTimer = String(timer);
-    }
+    // 重渲染/重建后若该位置仍在生成中，按任务真实 startedAt 把状态接回来（秒数从任务起点算，不从 0）。
+    restoreActiveStatus(slot);
 }
 
 /** 释放槽位当前图片的 objectURL。 */
@@ -637,6 +676,18 @@ function resetSlotToEmpty(slot: HTMLElement): void {
     renderSlotStatus(slot, 'idle');
     const versionCount = slot.querySelector('.scu-img-version-count');
     versionCount?.remove();
+    // 重进聊天时槽位会被重建：若这个位置仍有活跃任务（排队/生成中），不能停在 idle，
+    // 要按任务状态接回来，否则图还没生完卡片看起来像没点过一样。
+    restoreActiveStatus(slot);
+}
+
+/** 若该槽位对应位置仍有活跃任务（排队/生成中），把它的状态重新接回卡片；否则什么也不做。 */
+function restoreActiveStatus(slot: HTMLElement): void {
+    const active = findActiveTaskByGroup(promptHash(slot.dataset.scuMarkPrompt ?? ''));
+    if (active) {
+        slot.dataset.scuTaskId = active.id;
+        resumeSlotStatus(slot, active);
+    }
 }
 
 /** 按正文提示词哈希刷新槽位显示（显示当前指针那一张）。 */
@@ -881,79 +932,35 @@ function startSlotGeneration(slot: HTMLElement, slotPrompt: string | null): void
     }
     // 哈希只认正文原始词，编辑提示词不会改变分组，历史版本不丢。
     const hash = promptHash(slot.dataset.scuMarkPrompt ?? '');
-    // 同一位置已有活跃任务（排队/生成中）就不再入队：卡片状态可能因 DOM 重建丢失，
-    // 用户会以为没点上又点一次，这里按 groupHash 查重挡住，并把状态对回卡片。
-    const active = findActiveTaskByGroup(hash);
-    if (active) {
-        slot.dataset.scuTaskId = active.id;
-        resumeSlotStatus(slot, active);
-        return;
-    }
     // 勾了「生成后自动折叠」，且这次是从生图卡片长成图（生成前槽位还没图）→ 标记出图后折叠。
     // 已经出过图的槽位重生成/双击重生成时槽位已是 scu-img-has，不折叠。
     delete slot.dataset.scuCollapse;
     if (getSettings().collapseAfterGen && !slot.classList.contains('scu-img-has')) {
         slot.dataset.scuCollapse = '1';
     }
-    stopSlotTimer(slot);
-    // 刚提交时还处在排队阶段：先显示「排队中」，隐藏生成按钮
-    renderSlotStatus(slot, 'queued');
-    const taskId = enqueueTask({
+    // 查重 + 入队原子完成；命中已有活跃任务（duplicate）时用那个任务 id 把状态接回卡片。
+    const result = enqueueTask({
         prompt: raw,
         width,
         height,
         groupHash: hash,
-        onProgress: (status) => {
-            if (status === 'running') {
-                const s = liveSlot(hash, slot);
-                stopSlotTimer(s);
-                const startedAt = Date.now();
-                s.dataset.scuStartedAt = String(startedAt);
-                renderSlotStatus(s, 'running', 0);
-                const timer = window.setInterval(() => {
-                    const cur = liveSlot(hash, s);
-                    if (!cur.isConnected) {
-                        stopSlotTimer(cur);
-                        return;
-                    }
-                    const elapsed = (Date.now() - startedAt) / 1000;
-                    renderSlotStatus(cur, 'running', elapsed);
-                }, 1000);
-                s.dataset.scuTimer = String(timer);
-            }
-        },
-        onDone: () => {
-            const s = liveSlot(hash, slot);
-            // 卡片已被新的任务接管（用户取消后立刻又点了生成）：老任务的结果不该覆盖新任务的状态
-            if (s.dataset.scuTaskId && s.dataset.scuTaskId !== taskId) {
-                return;
-            }
-            delete s.dataset.scuTaskId;
-            stopSlotTimer(s);
-            renderSlotStatus(s, 'idle');
-            void showImageInSlot(s).then(() => {
-                // 出图正常显示出来了才折叠；读图失败退回空卡片就别折
-                if (s.dataset.scuCollapse === '1' && s.classList.contains('scu-img-has')) {
-                    s.classList.add('scu-img-collapsed');
-                }
-            });
-        },
-        onError: (msg) => {
-            const s = liveSlot(hash, slot);
-            // 同上：老任务的取消/失败别覆盖掉新任务的排队状态
-            if (s.dataset.scuTaskId && s.dataset.scuTaskId !== taskId) {
-                return;
-            }
-            delete s.dataset.scuTaskId;
-            stopSlotTimer(s);
-            if (msg !== '已取消') {
-                showGenError(msg);
-            }
-            const text = msg === '已取消' ? '已取消' : `失败：${msg}`;
-            renderSlotStatus(s, 'failed', 0, text);
-        },
     });
-    slot.dataset.scuTaskId = taskId;
+    if (!result) {
+        // 预检失败：没选工作流
+        showWarnToast('未选择工作流');
+        return;
+    }
+    // 无论新建还是查重命中，都把任务 id 写回卡片（同步完成，无竞态窗口）。
+    slot.dataset.scuTaskId = result.id;
+    const active = findActiveTaskByGroup(hash);
+    if (active) {
+        // 用订阅拿到的最新状态接回卡片（排队中 / 生成中(x s)）
+        resumeSlotStatus(slot, active);
+        return;
+    }
+    stopSlotTimer(slot);
+    // 刚提交时还处在排队阶段：先显示「排队中」，隐藏生成按钮
+    renderSlotStatus(slot, 'queued');
 }
 
 
@@ -977,8 +984,8 @@ async function stopSlot(slot: HTMLElement): Promise<void> {
     }
     // 生成中的取消是异步的（要等下一次轮询才真正中断），这里先立刻把卡片切成「已取消」，
     // 免得用户点完打断后卡片还停在「生成中」、点不动，误以为卡死。
+    // 后续真正变 canceled 时由队列订阅刷新卡片（避免重复渲染）。
     const s = liveSlot(hash, slot);
-    delete s.dataset.scuTaskId;
     stopSlotTimer(s);
     renderSlotStatus(s, 'failed', 0, '已取消');
     try {
@@ -1705,6 +1712,8 @@ export function initChatRender(): void {
     bindDelegation();
     applyEmbedMaxHeight();
     void ensureFavoritesLoaded();
+    // 队列订阅（全局只订阅一次）：用队列作为唯一状态源驱动正文卡片，与排队页面保持一致。
+    subscribeQueue(refreshAllSlotsFromQueue);
     // 收藏状态变了（任意一处切换）：同步所有正文槽位上的收藏按钮
     document.addEventListener(FAVORITES_CHANGED_EVENT, () => {
         document.querySelectorAll<HTMLElement>('.scu-img-slot').forEach((s) => {
