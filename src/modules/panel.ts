@@ -14,7 +14,7 @@ import { getSettings, getWorkflows, persistWorkflows, saveSettings, type ScuSett
 import { refreshGallery, setGallerySwitchHook } from './gallery-ui';
 import { getQueueSnapshot, subscribe as subscribeQueue } from './generation';
 import { handleQueueAction } from './queue-ui';
-import { renderPanel, setActiveTab, parseSizeText, toggleLoraInline } from './panel-render';
+import { renderPanel, setActiveTab, getActiveTab, parseSizeText, toggleLoraInline } from './panel-render';
 import { openWorkflowPanel } from './workflow-panel';
 import { isLoraNodeClass } from './workflow-params';
 
@@ -285,6 +285,10 @@ function bindEvents(panel: HTMLElement, onSwitchBg?: () => void): void {
         }
         if (action === 'switch-tab') {
             const tab = target.dataset.scuTab || 'workflow';
+            // 重复点当前已激活的 tab：不重建面板，否则会把图库整块清空重扫重读缩略图
+            if (tab === getActiveTab()) {
+                return;
+            }
             setActiveTab(tab);
             refresh();
             return;

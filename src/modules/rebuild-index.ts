@@ -12,13 +12,17 @@
  */
 
 import {
+    buildSearchEntry,
     listGroupTables,
     listTableKeys,
     loadGalleryMap,
+    loadSearchIndex,
     parseMdPrompt,
     promptHash,
     readBlobText,
     registerImage,
+    saveSearchIndexMap,
+    type SearchIndexEntry,
 } from './store';
 
 /**
@@ -124,8 +128,18 @@ export async function rebuildIndex(onProgress?: RebuildProgress): Promise<Rebuil
 
     // 第二遍：逐张注册（已在索引的直接计数，进度照走）
     const dirOwnerCache = new Map<string, { user: string; char: string } | null>();
+    // 搜索索引先攒在内存里，全部处理完一次性写回 kv（避免逐张读改写整表）
+    const searchBuf = new Map<number, SearchIndexEntry>();
     for (const { table, key, stamp } of pending) {
         done++;
+
+        // 读同名 md：无论是否已入索引都读（老图之前没写过搜索索引，重建时补上）
+        const md = await readBlobText(table, `${stamp}.md`);
+        // 补写搜索索引（幂等覆盖；让存量老图也能被关键词/lora/模型搜到）
+        if (md) {
+            searchBuf.set(stamp, buildSearchEntry(md));
+        }
+
         if (indexed.has(stamp)) {
             result.alreadyIndexed++;
             onProgress?.(done, total);
@@ -155,8 +169,7 @@ export async function rebuildIndex(onProgress?: RebuildProgress): Promise<Rebuil
             dirOwnerCache.set(table, dirOwner);
         }
 
-        // 读同名 md：取 prompt 与 user/char
-        const md = await readBlobText(table, `${stamp}.md`);
+        // 取 prompt 与 user/char
         const prompt = md ? parseMdPrompt(md) : null;
         const mdOwner = md ? parseUserChar(md) : null;
         const owner = mdOwner ?? dirOwner;
@@ -183,6 +196,15 @@ export async function rebuildIndex(onProgress?: RebuildProgress): Promise<Rebuil
             result.skipped++;
         }
         onProgress?.(done, total);
+    }
+
+    // 把本次扫描到的索引条目合并进现有整表，最后一次性写回 kv（同时刷新内存缓存）
+    if (searchBuf.size) {
+        const merged = await loadSearchIndex();
+        for (const [stamp, entry] of searchBuf) {
+            merged.set(stamp, entry);
+        }
+        await saveSearchIndexMap(merged);
     }
 
     console.log('[scu] 重建索引完成:', result);

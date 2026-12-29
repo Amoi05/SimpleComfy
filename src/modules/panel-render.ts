@@ -84,7 +84,7 @@ function loraInlineHtml(hasActive: boolean, hasLoraStack: boolean): string {
         return '';
     }
     if (!hasLoraStack) {
-        return `<div class="scu-hint">当前工作流没有可用的 Lora 加载节点，无法调整 Lora。</div>`;
+        return `<div class="scu-hint">当前工作流没有适配的 Lora 加载节点，使用rgthree或weilin-lora堆管理lora可在本面板优化操作。</div>`;
     }
     return `
         <div class="scu-lora-inline${loraOpen ? ' scu-open' : ''}" data-scu-role="lora-inline">

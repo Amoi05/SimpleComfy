@@ -83,6 +83,8 @@ const T_THUMBS = 'thumbs';
 const T_LORA_THUMBS = 'lorathumbs';
 const T_INDEX = 'index';
 const INDEX_KEY = 'gallery';
+/** 图库关键词搜索索引（整表 kv，与 gallery 同表并列）：Record<stamp, SearchIndexEntry>。 */
+const SEARCH_KEY = 'search';
 
 /**
  * 图片与参数 md 按「user×char」分表存放：table 名 = groupKey(user, char)。
@@ -217,16 +219,6 @@ export async function loadImageBlob(stamp: number, ext: string): Promise<Blob> {
 export async function loadThumbBlob(stamp: number): Promise<Blob> {
     const store = await getStore();
     return store.getBlob({ namespace: NAMESPACE, table: T_THUMBS, key: `${stamp}.jpg` });
-}
-
-/** 缩略图 key 是否已存在（不读正文）。 */
-export async function hasThumb(stamp: number): Promise<boolean> {
-    try {
-        const keys = await listThumbKeys();
-        return keys.has(stamp);
-    } catch {
-        return false;
-    }
 }
 
 /** 扫描 thumbs 目录，返回已存在的缩略图时间戳集合。 */
@@ -575,6 +567,7 @@ export async function removeImageRecord(stamp: number, ext: string): Promise<voi
     }
     await deleteMetaMd(stamp);
     await deleteThumbBlob(stamp);
+    await deleteSearchEntry(stamp);
     const map = await loadGalleryMap();
     let changed = false;
     for (const [hash, group] of Object.entries(map)) {
@@ -606,6 +599,8 @@ export async function saveMetaMd(stamp: number, md: string, user: string, char: 
         data: new Blob([md], { type: 'text/markdown' }),
     });
     stampTableCache.set(stamp, table);
+    // 生成新图时顺手写搜索索引（零额外扫描；解析失败也不影响存图）
+    await saveSearchEntry(stamp, buildSearchEntry(md));
 }
 
 /** 读取参数 md 原文；不存在或失败返回 null。 */
@@ -622,6 +617,138 @@ export async function loadMetaMd(stamp: number): Promise<string | null> {
         console.warn('[scu] 读取参数 md 失败:', stamp, err);
         return null;
     }
+}
+
+/** 搜索索引里单个字段的纯文本（可空）。 */
+export interface SearchIndexEntry {
+    /** 正文 + 正面提示词关键词。 */
+    prompt: string;
+    /** 负面提示词。 */
+    negative: string;
+    /** 模型名。 */
+    model: string;
+    /** lora 文件名（相对路径）。 */
+    lora: string;
+}
+
+/**
+ * 把文本里所有空白压成一个空格并转小写，便于子串匹配。
+ * 空字段返回空串。
+ */
+function normSearchText(s: string | undefined | null): string {
+    return (s ?? '').toLowerCase().replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * 由 md 原文生成搜索索引条目（供生成时 / 重建索引时写）。
+ * 解析模型/负面/lora 用 parseMdMeta；prompt 取正文 + 正面（都可能为空）。
+ */
+export function buildSearchEntry(md: string): SearchIndexEntry {
+    const meta = parseMdMeta(md);
+    return {
+        prompt: normSearchText(`${meta.prompt ?? ''} ${meta.positive ?? ''}`),
+        negative: normSearchText(meta.negative),
+        model: normSearchText(meta.model),
+        lora: normSearchText(meta.lora),
+    };
+}
+
+/**
+ * 归一化一条搜索索引记录（读旧数据或缺字段时兜底成 SearchIndexEntry 形状）。
+ */
+function normalizeSearchEntry(v: unknown): SearchIndexEntry | null {
+    if (!v || typeof v !== 'object') {
+        return null;
+    }
+    const o = v as Record<string, unknown>;
+    return {
+        prompt: typeof o.prompt === 'string' ? o.prompt : '',
+        negative: typeof o.negative === 'string' ? o.negative : '',
+        model: typeof o.model === 'string' ? o.model : '',
+        lora: typeof o.lora === 'string' ? o.lora : '',
+    };
+}
+
+/** 搜索索引整表（stamp → 条目），存 index 表的 kv；读出来后缓存在内存里。 */
+type SearchIndexMap = Record<number, SearchIndexEntry>;
+
+/** 内存缓存：首次 load 后复用，写/删时同步更新，避免重复读整表。 */
+let searchIndexCache: Map<number, SearchIndexEntry> | null = null;
+
+/** 读整张搜索索引（kv 一条）+ 归一化。没有返回空 Map。 */
+async function fetchSearchIndexMap(): Promise<Map<number, SearchIndexEntry>> {
+    const out = new Map<number, SearchIndexEntry>();
+    try {
+        const store = await getStore();
+        const res = await store.tryGetJson({ namespace: NAMESPACE, table: T_INDEX, key: SEARCH_KEY });
+        if (!res.found || !res.value || typeof res.value !== 'object' || Array.isArray(res.value)) {
+            return out;
+        }
+        for (const [k, v] of Object.entries(res.value as Record<string, unknown>)) {
+            const stamp = Number(k);
+            if (!Number.isFinite(stamp)) {
+                continue;
+            }
+            const entry = normalizeSearchEntry(v);
+            if (entry) {
+                out.set(stamp, entry);
+            }
+        }
+    } catch (err) {
+        console.warn('[scu] 读取搜索索引失败:', err);
+    }
+    return out;
+}
+
+/** 把内存里的整张搜索索引写回 kv（失败只记日志）。 */
+async function persistSearchIndexMap(map: Map<number, SearchIndexEntry>): Promise<void> {
+    try {
+        const store = await getStore();
+        const obj: SearchIndexMap = {};
+        for (const [stamp, entry] of map) {
+            obj[stamp] = entry;
+        }
+        await store.setJson({ namespace: NAMESPACE, table: T_INDEX, key: SEARCH_KEY, value: obj });
+    } catch (err) {
+        console.warn('[scu] 写入搜索索引失败:', err);
+    }
+}
+
+/**
+ * 全量读取搜索索引到内存：stamp → SearchIndexEntry。
+ * 首次读 kw 整表并缓存；之后直接返回缓存。没有返回空 Map。
+ */
+export async function loadSearchIndex(): Promise<Map<number, SearchIndexEntry>> {
+    if (searchIndexCache) {
+        return searchIndexCache;
+    }
+    searchIndexCache = await fetchSearchIndexMap();
+    return searchIndexCache;
+}
+
+/**
+ * 写一条搜索索引（读改写整表并同步内存缓存）。失败只记日志。
+ * 首次调用时若缓存还没建立，直接整表读一次后再改。
+ */
+export async function saveSearchEntry(stamp: number, entry: SearchIndexEntry): Promise<void> {
+    const map = searchIndexCache ?? (await loadSearchIndex());
+    map.set(stamp, entry);
+    await persistSearchIndexMap(map);
+}
+
+/** 删除一条搜索索引（删图时调用）。失败忽略。 */
+export async function deleteSearchEntry(stamp: number): Promise<void> {
+    const map = searchIndexCache ?? (await loadSearchIndex());
+    if (!map.delete(stamp)) {
+        return;
+    }
+    await persistSearchIndexMap(map);
+}
+
+/** 整表覆盖写搜索索引（重建索引最后一次性写回用，并同步内存缓存）。 */
+export async function saveSearchIndexMap(map: Map<number, SearchIndexEntry>): Promise<void> {
+    searchIndexCache = map;
+    await persistSearchIndexMap(map);
 }
 
 /**
@@ -770,7 +897,8 @@ export async function scanImages(): Promise<Map<number, string>> {
             continue;
         }
         for (const key of keys) {
-            const m = /^(\d+)\.([a-z0-9]+)$/i.exec(key);
+            // 只认真正的图片扩展名：md 也在同一张表里，不能把它当成图片扩展名
+            const m = /^(\d+)\.(png|webp)$/i.exec(key);
             if (!m) {
                 continue;
             }
@@ -795,7 +923,9 @@ export async function scanImages(): Promise<Map<number, string>> {
 export async function listGroupTables(): Promise<string[]> {
     const store = await getStore();
     const tables = await store.listTables({ namespace: NAMESPACE });
-    return tables.filter((t) => t !== T_THUMBS && t !== T_LORA_THUMBS && t !== T_INDEX && t !== 'main');
+    return tables.filter(
+        (t) => t !== T_THUMBS && t !== T_LORA_THUMBS && t !== T_INDEX && t !== 'main',
+    );
 }
 
 /** 列出某张表下的所有 blob key。 */

@@ -19,6 +19,7 @@ import {
     loadGalleryMap,
     loadImageBlob,
     loadMetaMd,
+    loadSearchIndex,
     loadThumbBlob,
     makeThumbnail,
     measurePngBackups,
@@ -28,6 +29,7 @@ import {
     scanImages,
     toggleFavorite,
     FAVORITES_CHANGED_EVENT,
+    type SearchIndexEntry,
 } from './store';
 
 /** 图库里的一张图。 */
@@ -50,6 +52,13 @@ let filterUser = '';
 let filterChar = '';
 let filterDate = '';
 
+/** 关键词搜索词（点击搜索才生效，空串表示不限）。 */
+let filterKeyword = '';
+/** 已生效的关键词（点搜索按钮后从输入框写入；打字不即时筛）。 */
+let appliedKeyword = '';
+/** 内存里的搜索索引：stamp → 可搜索字段（进图库时全量载入一次）。 */
+let searchIndex: Map<number, SearchIndexEntry> = new Map();
+
 /** 是否只看收藏（收藏夹视图开关）。 */
 let favoritesOnly = false;
 
@@ -71,8 +80,26 @@ export function setGallerySwitchHook(fn: () => void): void {
     switchToGalleryHook = fn;
 }
 
+/**
+ * 关键词是否命中某张图的搜索索引：空格分词，每个词都要在
+ * prompt / model / lora / negative 任一字段里出现（子串、已小写）。
+ */
+function keywordMatches(stamp: number, query: string): boolean {
+    const entry = searchIndex.get(stamp);
+    if (!entry) {
+        return false;
+    }
+    const terms = query.split(/\s+/).filter(Boolean);
+    if (!terms.length) {
+        return true;
+    }
+    const hay = `${entry.prompt} ${entry.model} ${entry.lora} ${entry.negative}`;
+    return terms.every((t) => hay.includes(t));
+}
+
 /** 按当前筛选从全量里挑出展示集合。 */
 function applyFilter(): void {
+    const kw = appliedKeyword.trim().toLowerCase();
     items = allItems.filter((it) => {
         if (favoritesOnly && !isFavorite(it.stamp)) {
             return false;
@@ -84,6 +111,9 @@ function applyFilter(): void {
             return false;
         }
         if (filterDate && stampToDay(it.stamp) !== filterDate) {
+            return false;
+        }
+        if (kw && !keywordMatches(it.stamp, kw)) {
             return false;
         }
         return true;
@@ -123,6 +153,13 @@ const thumbTasks = new Map<number, Promise<string | null>>();
 
 /** 多张图并行读取的并发上限。 */
 const LOAD_CONCURRENCY = 8;
+
+/**
+ * 缩略图缓存「代次号」：每次 loadItems 重扫盘（点刷新 / 删除后）递增。
+ * 在飞的懒生成任务完成后若发现代次已变，就不再往 thumbUrlCache 里塞 url——
+ * 否则「旧任务」会把 url 写进刚清空的新缓存，与新一轮扫描交错（刷新瞬间闪白 / 重复读原图）。
+ */
+let thumbEpoch = 0;
 
 /**
  * 图片实际所在的缩略图目录（data_root 下），各环境/平台一致。
@@ -530,13 +567,14 @@ function updateRebuildProgress(mask: HTMLElement, done: number, total: number): 
 }
 
 /**
- * 清空缩略图缓存表（不 revoke objectURL）。
+ * 清空缩略图缓存表（刻意不 revoke objectURL）。
  *
  * 缩略图是 320px 小图，全库常驻内存也只有几 MB，代价可以接受；
  * 反过来 revoke 极其危险：同一个 url 可能正被网格里的 <img> 引用，
  * 一旦撤销就白图（翻页泛白的根因）。页面卸载时浏览器会自动回收，不需要手动 revoke。
  */
-function revokeAll(): void {
+function clearThumbCache(): void {
+    thumbEpoch++;
     thumbUrlCache.clear();
 }
 
@@ -658,11 +696,19 @@ function getThumbUrl(it: GalleryItem, hasThumb: boolean): Promise<string | null>
         return running;
     }
     const task = (async (): Promise<string | null> => {
+        // 记下这次任务属于哪个代次：若期间 loadItems 重扫过盘（代次变了），
+        // 就不再把 url 塞进 thumbUrlCache（塞了会污染新一轮的缓存）。
+        const epoch = thumbEpoch;
+        const cacheUrl = (url: string): void => {
+            if (epoch === thumbEpoch) {
+                thumbUrlCache.set(it.stamp, url);
+            }
+        };
         if (hasThumb) {
             try {
                 const blob = await loadThumbBlob(it.stamp);
                 const url = URL.createObjectURL(blob);
-                thumbUrlCache.set(it.stamp, url);
+                cacheUrl(url);
                 return url;
             } catch (err) {
                 console.warn('[scu] 读缩略图失败，退化为原图:', it.stamp, err);
@@ -674,13 +720,15 @@ function getThumbUrl(it: GalleryItem, hasThumb: boolean): Promise<string | null>
             const thumb = await makeThumbnail(orig);
             if (thumb) {
                 const url = URL.createObjectURL(thumb);
-                thumbUrlCache.set(it.stamp, url);
+                cacheUrl(url);
                 void saveThumbBlob(it.stamp, thumb).catch((err) => console.warn('[scu] 回存缩略图失败:', err));
+                // 补登记：本会话内这张图已有缩略图，再翻回来就不必重走「原图懒生成」路径。
+                presentThumbs.add(it.stamp);
                 return url;
             }
             // 缩略图生成失败：退回原图
             const url = URL.createObjectURL(orig);
-            thumbUrlCache.set(it.stamp, url);
+            cacheUrl(url);
             return url;
         } catch (err) {
             console.warn('[scu] 图库图片不可读，跳过:', it.stamp, err);
@@ -698,9 +746,15 @@ let presentThumbs = new Set<number>();
 
 /** 扫描图库条目（重扫盘），并刷新缩略图索引缓存。 */
 async function loadItems(): Promise<void> {
-    revokeAll();
+    clearThumbCache();
     await ensureFavoritesLoaded();
     allItems = (await collectItems()).sort((a, b) => b.stamp - a.stamp);
+    try {
+        searchIndex = await loadSearchIndex();
+    } catch (err) {
+        console.warn('[scu] 读取搜索索引失败:', err);
+        searchIndex = new Map();
+    }
     applyFilter();
     try {
         presentThumbs = await listThumbKeys();
@@ -716,7 +770,7 @@ async function loadItems(): Promise<void> {
  */
 async function renderCurrentPage(container: HTMLElement): Promise<void> {
     if (!items.length) {
-        const filtering = !!(filterUser || filterChar || filterDate || favoritesOnly);
+        const filtering = !!(filterUser || filterChar || filterDate || favoritesOnly || appliedKeyword);
         const msg = favoritesOnly && allItems.length
             ? '还没有收藏的图片'
             : filtering
@@ -834,7 +888,7 @@ function updatePagerUi(scope: ParentNode): void {
     const total = items.length;
     const totalPages = Math.max(1, Math.ceil(total / pageSize));
     const page = Math.min(Math.max(currentPage, 0), totalPages - 1);
-    const filtering = !!(filterUser || filterChar || filterDate || favoritesOnly);
+    const filtering = !!(filterUser || filterChar || filterDate || favoritesOnly || appliedKeyword);
     const countText = filtering ? `共 ${total} 张（已筛选，全库 ${allItems.length} 张）` : `共 ${total} 张图片`;
     scope.querySelectorAll<HTMLElement>('[data-scu-role="gallery-count"]').forEach((el) => {
         el.textContent = countText;
@@ -889,7 +943,7 @@ function syncToolbarPanels(root: HTMLElement): void {
     root.querySelector('.scu-gallery-more-btn')?.classList.toggle('scu-open', moreOpen);
     const filterBtn = root.querySelector('.scu-gallery-filter-btn');
     if (filterBtn) {
-        const hasFilter = !!(filterUser || filterChar || filterDate);
+        const hasFilter = !!(filterUser || filterChar || filterDate || appliedKeyword);
         filterBtn.classList.toggle('scu-gallery-filter-active', filterOpen || hasFilter);
     }
 }
@@ -989,7 +1043,7 @@ function bindGalleryActions(
             // 第一次展开搜索面板时，把筛选栏 HTML 生出来（之前为空槽）
             if (next) {
                 const slot = root.querySelector('.scu-gallery-filter-slot');
-                if (slot && !slot.querySelector('.scu-gallery-filter')) {
+                if (slot && !slot.querySelector('.scu-gallery-filter-wrap')) {
                     slot.innerHTML = filterBarHtml();
                 }
             }
@@ -1027,11 +1081,25 @@ function bindGalleryActions(
             refreshPage();
             return;
         }
+        if (action === 'gallery-keyword-search') {
+            ev.stopPropagation();
+            // 从输入框读当前值写入生效关键词（点击搜索才筛，打字不触发）
+            const input = root.querySelector<HTMLInputElement>('.scu-gallery-keyword-input');
+            filterKeyword = input ? input.value : filterKeyword;
+            appliedKeyword = filterKeyword;
+            currentPage = 0;
+            // 同步「清除筛选」按钮的可用状态（搜索后它才该可点）
+            rerenderFilterBar();
+            refreshPage();
+            return;
+        }
         if (action === 'gallery-filter-clear') {
             ev.stopPropagation();
             filterUser = '';
             filterChar = '';
             filterDate = '';
+            filterKeyword = '';
+            appliedKeyword = '';
             currentPage = 0;
             rerenderFilterBar();
             refreshPage();
@@ -1188,6 +1256,34 @@ function bindGalleryActions(
             }
         }
     });
+
+    // 关键词输入框：只记录输入值，不即时筛（点「搜索」按钮才生效）
+    root.addEventListener('input', (ev) => {
+        const el = ev.target as HTMLElement;
+        if (!(el instanceof HTMLInputElement)) {
+            return;
+        }
+        if (el.dataset.scuRole === 'filter-keyword') {
+            filterKeyword = el.value;
+        }
+    });
+
+    // 关键词输入框回车 = 点搜索
+    root.addEventListener('keydown', (ev) => {
+        const el = ev.target as HTMLElement;
+        if (!(el instanceof HTMLInputElement) || el.dataset.scuRole !== 'filter-keyword') {
+            return;
+        }
+        if (ev.key === 'Enter') {
+            ev.preventDefault();
+            ev.stopPropagation();
+            filterKeyword = el.value;
+            appliedKeyword = filterKeyword;
+            currentPage = 0;
+            rerenderFilterBar();
+            refreshPage();
+        }
+    });
 }
 
 /** 图库「删除前确认」开关 HTML（滑块样式，跟 Lora 已选一致）。 */
@@ -1282,7 +1378,8 @@ function filterOptions(): { users: string[]; chars: string[] } {
 
 /** 一个 <option> 列表 HTML，selected 命中当前值时高亮。 */
 function optionsHtml(list: Array<{ value: string; label: string }>, selected: string): string {
-    const head = `<option value="">${selected ? '不限' : '全部'}</option>`;
+    // 头项（value=""）代表「不过滤」，统一叫「全部」
+    const head = '<option value="">全部</option>';
     return (
         head +
         list
@@ -1303,16 +1400,22 @@ function filterBarHtml(): string {
     const dates = [...new Set(allItems.map((it) => stampToDay(it.stamp)))].sort((a, b) => b.localeCompare(a));
     const dateOpts = optionsHtml(dates.map((d) => ({ value: d, label: d })), filterDate);
     return `
-        <div class="scu-gallery-filter">
-            <label class="scu-gallery-filter-item">user
-                <select class="scu-input scu-gallery-filter-select" data-scu-role="filter-user">${userOpts}</select>
-            </label>
-            <label class="scu-gallery-filter-item">char
-                <select class="scu-input scu-gallery-filter-select" data-scu-role="filter-char">${charOpts}</select>
-            </label>
-            <label class="scu-gallery-filter-item">日期
-                <select class="scu-input scu-gallery-filter-select" data-scu-role="filter-date">${dateOpts}</select>
-            </label>
+        <div class="scu-gallery-filter-wrap">
+            <div class="scu-gallery-keyword">
+                <input class="scu-input scu-gallery-keyword-input" type="text" placeholder="搜索关键词 / lora / 模型 / 负面词…" data-scu-role="filter-keyword" value="${escapeHtml(filterKeyword)}">
+                <button class="scu-btn scu-gallery-keyword-btn" data-scu-action="gallery-keyword-search">搜索</button>
+            </div>
+            <div class="scu-gallery-filter">
+                <label class="scu-gallery-filter-item">user
+                    <select class="scu-input scu-gallery-filter-select" data-scu-role="filter-user">${userOpts}</select>
+                </label>
+                <label class="scu-gallery-filter-item">char
+                    <select class="scu-input scu-gallery-filter-select" data-scu-role="filter-char">${charOpts}</select>
+                </label>
+                <label class="scu-gallery-filter-item">日期
+                    <select class="scu-input scu-gallery-filter-select" data-scu-role="filter-date">${dateOpts}</select>
+                </label>
+            </div>
         </div>
     `;
 }
@@ -1323,7 +1426,7 @@ function filterBarHtml(): string {
  * 三个面板（外观 / 搜索 / 更多）互斥展开。
  */
 export function galleryToolbarHtml(): string {
-    const hasFilter = !!(filterUser || filterChar || filterDate);
+    const hasFilter = !!(filterUser || filterChar || filterDate || appliedKeyword);
     return `
         <div class="scu-gallery-toolbar">
             <div class="scu-gallery-toolbar-row">
@@ -1439,7 +1542,7 @@ document.addEventListener(FAVORITES_CHANGED_EVENT, onGalleryFavoritesChanged);
 /** 把图库挂到设置面板的容器里（不创建独立面板，含工具栏）。 */
 export function mountGallery(container: HTMLElement): void {
     // 幂等：面板刷新可能反复调用 mountGallery。同一个容器已经挂好就别重建——
-    // 重建会 innerHTML 清空 → 重新 loadItems → revokeAll，把还在显示的缩略图 url 撤掉导致泛白。
+    // 重建会 innerHTML 清空 → 重新 loadItems → clearThumbCache，把还在显示的缩略图 url 撤掉导致泛白。
     if (inlineGrid === container && container.isConnected && container.querySelector('[data-scu-role="gallery-inline-grid"]')) {
         return;
     }
@@ -1474,7 +1577,7 @@ export function mountGallery(container: HTMLElement): void {
         const wrap = document.createElement('div');
         wrap.innerHTML = filterBarHtml().trim();
         const newBar = wrap.firstElementChild as HTMLElement | null;
-        const oldBar = container.querySelector('.scu-gallery-filter') as HTMLElement | null;
+        const oldBar = container.querySelector('.scu-gallery-filter-wrap') as HTMLElement | null;
         if (oldBar && newBar) {
             oldBar.replaceWith(newBar);
         } else if (!oldBar && newBar) {
@@ -1482,7 +1585,7 @@ export function mountGallery(container: HTMLElement): void {
             container.querySelector('.scu-gallery-filter-slot')?.appendChild(newBar);
         }
         // 高亮放大镜按钮 / 清除按钮状态
-        const hasFilter = !!(filterUser || filterChar || filterDate);
+        const hasFilter = !!(filterUser || filterChar || filterDate || appliedKeyword);
         const btn = container.querySelector('.scu-gallery-filter-btn');
         if (btn) {
             btn.classList.toggle('scu-gallery-filter-active', filterOpen || hasFilter);
@@ -1512,7 +1615,7 @@ export function unmountGallery(): void {
     if (!inlineGrid) {
         return;
     }
-    revokeAll();
+    clearThumbCache();
     inlineGrid = null;
     currentRefresh = null;
     favSyncRefresh = null;

@@ -100,11 +100,12 @@
   - **并发取同一张缩略图用共享 Promise 去重**（`thumbTasks`），不能「等一会再取」——那样会提前返回 null 把格子误删。
   - **命中缓存的缩略图直接拼进 `innerHTML` 一次替换**，翻页零间隙；只有未命中的才异步补图。
   - **`mountGallery` 幂等**：面板刷新会反复调用，同一容器已挂载就直接 return，不能重建（重建=清空 DOM + 重扫 + 泛白）。
-  - 后台预读：启动时读第 1 页（只读已有缩略图的，不触发原图懒生成）；进图库补第 2 页与最后一页；翻页后预读前后相邻页。
+  - **缩略图缓存「代次号」`thumbEpoch`**：`clearThumbCache()` 每次重扫盘递增代次；`getThumbUrl` 的任务内记下启动时代次，写入 `thumbUrlCache` 前校验代次未变才写。否则「还在飞的旧懒生成任务」会把 url 塞进刚清空的新缓存、和新一轮扫描交错（刷新瞬间闪白）。懒生成成功后 `presentThumbs.add(stamp)` 补登记，本会话再翻回来不必重走原图懒生成。
+  - 缩略图未加载时格子占位底色 = `rgba(128,128,128,0.5)`（50% 透明中灰），图片 `object-fit:cover` 加载后盖住它，避免「突然白一下再刷出来」的刺眼感。
   - 全屏大图仍读原图（清晰度不降）。
   - 「每页 N 张」存 localStorage（key `scu-gallery-pagesize`），刷新后保留；默认 20。
   - **缩略图尺寸 / 网格间距 / 圆角可调**（`scu-gallery-thumbsize` 默认 160px、`scu-gallery-gridgap` 默认 8px、`scu-gallery-radius` 默认 6px，都存 localStorage）：格子保持 1:1 方块，列宽 = 最大尺寸（`minmax(var(--scu-thumb-size), 1fr)`），圆角写进 `--scu-thumb-radius`。
-  - **工具栏只留常用**（`galleryToolbarHtml()`）：常显 `◀ m/n ▶` + `跳到第[]页` + [打开文件夹（仅桌面，在刷新左边）] + 刷新 + 「更多 ▾」；「更多」里：① 重建索引 / 清理PNG备份 / 删除前确认 / 下载提示词 / 「外观」按钮（点它才展开每页张数 / 缩略图尺寸 / 网格间距 / 圆角 / 右下角按钮下拉框）② 分类搜索标题行 ③ 筛选框。原「共 X 张图片」计数行已移除。手机端不输出「打开文件夹」（`isMobileClient()`）。
+  - **工具栏只留常用**（`galleryToolbarHtml()`）：常显 `◀ m/n ▶` + `跳到第[]页` + [打开文件夹（仅桌面，在刷新左边）] + 刷新 + 「更多 ▾」；「更多」里：① 重建索引 / 清理PNG备份 / 删除前确认 / 下载提示词 / 「外观」按钮（点它才展开每页张数 / 缩略图尺寸 / 网格间距 / 圆角 / 右下角按钮下拉框）② 分类搜索标题行 ③ 筛选框。原「共 X 张图片」计数行已移除（`updatePagerUi` 里仍保留写 `data-scu-role="gallery-count"` 的代码，但 toolbar 里已无对应元素，等于空转）。手机端不输出「打开文件夹」（`isMobileClient()`）。
   - **图库格子右下角按钮模式**（`settings.galleryActionBtn`，`'none' | 'delete' | 'download'`，默认 `'delete'`；是它取代了旧的 `showDeleteBtn`）：`'delete'` 显示删除 x、`'download'` 同位置换成下载按钮（`gallery-download`，复用 `downloadImageWithMeta`，连同 `downloadMetaMd` 设置一起）、`'none'` 不显示。设置项是外观面板里「按钮显示」文字后的**三选一分段滑块**（顺序：删除 / 下载 / 不显示，样式对齐 `scu-gallery-confirm` 的 28px 高边框圆角，选中段用引号色高亮），改后 `refreshPage()` 重渲染。同行的「收藏」开关在滑块左边。
   - 「下载提示词」开关（`settings.downloadMetaMd`，原在设置面板「更多→生成」，已移到图库「更多」）复用 `scu-gallery-confirm` 滑块样式。
   - **收藏夹**（`store.ts` 的 `toggleFavorite/isFavorite/ensureFavoritesLoaded` + `kv/index/favorites`）：
@@ -227,7 +228,7 @@ simplecomfy/
 
 ## 图库删除
 - 每格右上角删除按钮默认 `opacity:0`，hover 才显形；删除走 `capture` 阶段监听并 `stopPropagation`，否则会同时触发缩略图的「打开大图」。
-- **删除按钮显隐**：设置 `showDeleteBtn`（默认 true，图库「更多」第一排的「显示删除按钮」滑块）。取消勾选后网格不再输出 `.scu-gallery-del`，只能看不能删。
+- **删除按钮显隐**：旧设置 `showDeleteBtn` 已被 `galleryActionBtn`（三选一：删除/下载/不显示，见上「图库格子右下角按钮模式」）取代；`'none'` 时网格不输出删除按钮，只能看不能删。
 - **删除不存在的文件不再报后端错误**：`store.deleteImageBlob` 删前先 `listBlobKeys` 查 key 是否存在，不存在直接跳过（`saveOriginal=false` 时没存 png，旧逻辑对缺失 png 调 `deleteBlob` 会弹宿主「后端错误 Not found」）。
 - 大图预览右上角有删除 + 关闭。
 - **全屏看图底部工具栏新增删除按钮（x 号）**：正文/图库打开的全屏都有。点击弹与图库相同的删除确认框（`confirmDeleteDialog`），确认后调 `onDelete(stamp, ext)` 回调。删除后从 `items` 里 splice 当前项、释放 objectURL、渲染下一张；删空则关闭。`root.scuFrom` 一并清掉（原图没了，不再缩回）。`FsOptions.onDelete` 由调用方实现：图库走 `removeImageRecord + refreshCurrentGrid + resyncSlots`，正文走 `removeImageRecord + releaseSlotUrl + showGroupInSlot`。
@@ -333,11 +334,13 @@ ImportTime: YYYY-MM-DD HH:mm:ss
 ## 图库工具栏与存储路径
 - 工具栏一行两端对齐：左 `◀ [m] /n ▶`（页码输入框显示当前页号，右边 `/n` 固定总页数）；右一排 font-awesome 图标按钮 [收藏夹][打开文件夹(仅桌面)][刷新][外观][搜索][更多]。**外观 / 搜索 / 更多三个面板互斥**（点开一个自动收起另两个，`syncToolbarPanels()` 统一同步 `appearanceOpen`/`filterOpen`/`moreOpen`）。
   - 外观面板：每页张数 / 缩略图尺寸 / 网格间距 / 圆角 / 右下角按钮下拉 / 显示收藏按钮开关。
-  - 搜索面板：分类搜索标题行（清除筛选按钮）+ 筛选栏（user/char/日期）。
+  - 搜索面板：分类搜索标题行（清除筛选按钮）+ 筛选栏（user/char/日期）。**关键词搜索**：筛选栏上方一行输入框 + 「搜索」按钮（**点按钮/回车才筛，打字不即时**），按 提示词/lora/模型/负面词 做空格分词子串匹配（全部小写）。
   - 更多面板：重建索引 / 清理PNG备份 / 删除前确认 / 下载提示词。
 - **`bindGalleryActions` 每个容器只绑一次**（`boundGalleryRoot`）：容器不随切页销毁，重复 bind 会让一个点击触发 N 次，「更多」被翻两次 = 看起来点不动。
 - **「删除前确认」是 `<label data-scu-action="gallery-confirm-label">`，点击由委托手动翻转 checkbox**：里面的 input 是 `pointer-events:none` + 零尺寸，靠 label 原生转发在嵌套面板里会失效（表现为选不了）。
 - **分类搜索栏用 grid 两列排**（`repeat(auto-fit, minmax(150px,1fr))` + 每项 `auto minmax(0,1fr)`），标签与下拉同 20px 行高才对齐；用 flex + inline 下拉曾出现「日期那格变竖排/上下错位」，别再改回 flex 行内布局。
+- **关键词搜索索引是 `index` 表里的一条 kv（key=`search`），与 `gallery` 并列，不再单独建表**：整表 `Record<stamp, SearchIndexEntry>` 一次读写（7ms 级），不像旧的逐条 blob 要 1099 次往返（串行 5s+）。`loadSearchIndex()` 读一次进模块内存缓存后复用；`saveSearchEntry`/`deleteSearchEntry` 读改写整表**并同步更新内存缓存**（新增图/删图后立刻可搜）；`saveSearchIndexMap()` 整表覆盖写。**`rebuildIndex` 要在内存累积完一次性写回**（用 `saveSearchIndexMap`，不能逐张 `saveSearchEntry` 否则会读改写整表 1099 遍）。老图 md 只有封面引用、无参数时索引为空也属正常。图库网格以 `scanImages`（实际存在的图）为准，删本地文件后残留的孤儿索引天然匹配不到、不显示也不清理。
+- **`filterBarHtml()` 必须返回单个根元素**（现为 `.scu-gallery-filter-wrap` 包住关键词行 + 筛选栏）：`rerenderFilterBar()` 靠 `wrap.firstElementChild` + `replaceWith('.scu-gallery-filter-wrap')` 做单根替换。拆成两个根节点会导致每次 rerender 都 append 一个关键词行（堆成 N 个输入框）、并把筛选栏误替换掉 → 筛选栏消失。另：搜索/回车搜索后必须 `rerenderFilterBar()`，否则「清除筛选」按钮的 disabled 状态不刷新（搜完点不动）。
 - **图片目录不写死 `data/`**：`data_root` 各环境不同（安装版 `程序目录\data`、portable = 程序根目录、用户可自选），用 `get_runtime_paths` 返回的 `data_root` 拼 `_tauritavern/extension-store/simplecomfy/blobs/images`，`resourceDir` 只作兜底。写死 `data/` 会让 portable 版报「路径不存在」。
 - 打开走 `openPath`，被宿主 ACL 拦（`opener:allow-open-path` 未在能力白名单里）时回退 `revealItemInDir`（打开 blobs 并高亮 images，不会直接进目录）。
 - **移动端不显示路径、不能开文件夹**：Tauri opener 插件官方限定 Android/iOS **只支持 `openUrl`**，`openPath`/`revealItemInDir` 不支持，且 JS 绑定三平台都在（方法存在 ≠ 可用，探测方法存在性分不出桌面/移动端），只能靠 UA 判断。因此移动端点按钮改为弹窗告知「安卓可能存放于 `内部存储/Android/data/com.tauritavern.client/data/_tauritavern/...`」。
