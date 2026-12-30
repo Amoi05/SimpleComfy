@@ -890,6 +890,12 @@ export function openFullscreenViewer(opts: FsOptions): void {
     root.addEventListener(
         'touchstart',
         (ev) => {
+            // 详情面板内的触摸归面板自己（滚动/选字/点按），不进入大图手势判定
+            if ((ev.target as HTMLElement).closest?.('.scu-fs-prompt')) {
+                swipeActive = false;
+                pinchStartDist = 0;
+                return;
+            }
             if (ev.touches.length === 2) {
                 const a = ev.touches[0];
                 const b = ev.touches[1];
