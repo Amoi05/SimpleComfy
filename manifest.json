@@ -1,0 +1,12 @@
+{
+    "display_name": "ComfyUI简化 @AMOI",
+    "loading_order": 100,
+    "requires": [],
+    "optional": [],
+    "js": "dist/index.js",
+    "css": "dist/style.css",
+    "author": "AMOI",
+    "version": "0.3.4-alpha.af7350b",
+    "homePage": "",
+    "auto_update": false
+}
