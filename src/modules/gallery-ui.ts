@@ -391,8 +391,8 @@ function confirmDialog(title: string, message: string): Promise<boolean> {
 }
 
 /**
- * 点「重建索引」：把目录里未入索引的 webp 补登记，完成后刷新网格并提示结果。
- * 重建期间禁用按钮，并弹进度遮罩（图多时避免看起来像卡死）。
+ * 点「重建索引」：把目录里未入索引的 webp 补登记，完成后刷新网格并在进度窗口里展示结论。
+ * 重建期间禁用按钮，并弹进度窗口（图多时避免看起来像卡死）；窗口不自动关闭，点确认才退出。
  */
 async function doRebuildIndex(onDone: () => void): Promise<void> {
     const btn = document.querySelector<HTMLButtonElement>('[data-scu-action="rebuild-index"]');
@@ -403,12 +403,18 @@ async function doRebuildIndex(onDone: () => void): Promise<void> {
         btn.disabled = true;
     }
     const mask = createRebuildProgress();
-    try {
-        const r = await rebuildIndex((phase, done, total) => {
-            updateRebuildProgress(mask, phase, done, total);
+    const finish = (summary: string, isError: boolean): void => {
+        finishRebuildProgress(mask, summary, isError, () => {
+            mask.remove();
+            if (btn) {
+                btn.disabled = false;
+            }
         });
-        onDone();
-        void resyncSlots();
+    };
+    try {
+        const r = await rebuildIndex((phase, done, total, label) => {
+            updateRebuildProgress(mask, phase, done, total, label);
+        });
         const parts = [`新增 ${r.added} 张`];
         if (r.alreadyIndexed) {
             parts.push(`已在索引 ${r.alreadyIndexed} 张`);
@@ -425,15 +431,12 @@ async function doRebuildIndex(onDone: () => void): Promise<void> {
         if (r.mdDeleted) {
             parts.push(`清理无图 md ${r.mdDeleted} 个`);
         }
-        toast(`重建索引完成：${parts.join('，')}`);
+        finish(`重建索引完成：${parts.join('，')}`, false);
+        onDone();
+        void resyncSlots();
     } catch (err) {
         console.error('[scu] 重建索引失败:', err);
-        toast(`重建索引失败：${err}`, true);
-    } finally {
-        mask.remove();
-        if (btn) {
-            btn.disabled = false;
-        }
+        finish(`重建索引失败：${err}`, true);
     }
 }
 
@@ -562,7 +565,7 @@ function openPngCleanDialog(onDone: () => void): void {
     });
 }
 
-/** 建一个重建索引进度遮罩（两排进度条：重建索引 / 缩略图清洗），返回遮罩元素。 */
+/** 建一个重建索引进度窗口（两排进度条：重建索引 / 缩略图清洗 + 阶段文案 + 结论 + 确认按钮），返回遮罩元素。 */
 function createRebuildProgress(): HTMLElement {
     const mask = document.createElement('div');
     mask.className = 'scu-dialog-mask';
@@ -579,23 +582,58 @@ function createRebuildProgress(): HTMLElement {
                 <div class="scu-rebuild-bar"><div class="scu-rebuild-fill" data-scu-fill="thumb"></div></div>
                 <div class="scu-rebuild-text" data-scu-text="thumb">等待中…</div>
             </div>
+            <div class="scu-rebuild-stage" data-scu-role="rebuild-stage">准备中…</div>
+            <div class="scu-rebuild-result" data-scu-role="rebuild-result" style="display:none"></div>
+            <div class="scu-rebuild-actions" data-scu-role="rebuild-actions" style="display:none">
+                <button class="scu-btn scu-btn-primary" data-scu-action="rebuild-confirm">确认</button>
+            </div>
         </div>
     `;
     document.body.appendChild(mask);
     return mask;
 }
 
-/** 更新进度遮罩对应阶段的进度条与文字。 */
-function updateRebuildProgress(mask: HTMLElement, phase: RebuildPhase, done: number, total: number): void {
+/** 更新进度窗口对应阶段的进度条、文字与当前阶段文案。 */
+function updateRebuildProgress(mask: HTMLElement, phase: RebuildPhase, done: number, total: number, label?: string): void {
     const fill = mask.querySelector<HTMLElement>(`[data-scu-fill="${phase}"]`);
     const text = mask.querySelector<HTMLElement>(`[data-scu-text="${phase}"]`);
-    const pct = total > 0 ? Math.round((done / total) * 100) : 100;
+    const pct = total > 0 ? Math.round((done / total) * 100) : phase === 'thumb' ? 100 : 0;
     if (fill) {
         fill.style.width = `${pct}%`;
     }
     if (text) {
-        text.textContent = total > 0 ? `已处理 ${done} / ${total} 张（${pct}%）` : '没有需要处理的图片';
+        text.textContent = total > 0 ? `已处理 ${done} / ${total} 张（${pct}%）` : '';
     }
+    if (label) {
+        const stage = mask.querySelector<HTMLElement>('[data-scu-role="rebuild-stage"]');
+        if (stage) {
+            stage.textContent = label;
+        }
+    }
+}
+
+/** 重建结束：窗口不关闭，把结论写进窗口并显示确认按钮，点击确认才退出。 */
+function finishRebuildProgress(mask: HTMLElement, summary: string, isError: boolean, onConfirm: () => void): void {
+    const title = mask.querySelector<HTMLElement>('.scu-dialog-title');
+    if (title) {
+        title.textContent = isError ? '重建索引失败' : '重建索引完成';
+    }
+    const stage = mask.querySelector<HTMLElement>('[data-scu-role="rebuild-stage"]');
+    if (stage) {
+        stage.textContent = isError ? '处理中断' : '全部完成';
+    }
+    const result = mask.querySelector<HTMLElement>('[data-scu-role="rebuild-result"]');
+    if (result) {
+        result.style.display = '';
+        result.textContent = summary;
+        result.classList.toggle('scu-err', isError);
+    }
+    const actions = mask.querySelector<HTMLElement>('[data-scu-role="rebuild-actions"]');
+    if (actions) {
+        actions.style.display = '';
+    }
+    const confirmBtn = mask.querySelector<HTMLButtonElement>('[data-scu-action="rebuild-confirm"]');
+    confirmBtn?.addEventListener('click', () => onConfirm());
 }
 
 /**

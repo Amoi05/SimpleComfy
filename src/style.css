@@ -2126,6 +2126,29 @@
     color: var(--SmartThemeEmColor, #aaa);
 }
 
+.scu-rebuild-stage {
+    font-size: 12px;
+    color: var(--SmartThemeQuoteColor, #c9a);
+    margin-top: 2px;
+}
+
+.scu-rebuild-result {
+    font-size: 13px;
+    line-height: 1.6;
+    color: var(--SmartThemeBodyColor, #ddd);
+    word-break: break-word;
+}
+
+.scu-rebuild-result.scu-err {
+    color: #e66;
+}
+
+.scu-rebuild-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+}
+
 .scu-dialog-text {
     font-size: 13px;
     line-height: 1.6;

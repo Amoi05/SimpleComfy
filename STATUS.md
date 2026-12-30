@@ -123,6 +123,7 @@
     - prompt 取同名 md 正文（`parseMdPrompt`），缺则用 `'1girl,solo'` 的哈希兜底；user/char 取 md frontmatter，缺则从同目录已索引图反推，仍缺跳过。
     - 对账：gallery 里磁盘已不存在的图归档到 history；清理无 png/webp 对应的残留 md；缩略图缺补建、孤儿删除。
     - **性能**：批量写 gallery / history（一次读改写整表，不再逐张写放大）+ 读 md、补缩略图并发；扫描目录时顺带记录现存图，不再重复全扫。
+    - **进度窗口**：完成不自动关闭；进度条以读 md 推进、下方文案分阶段说明在做什么；结束后窗口内显示结论行 + 确认按钮，点击确认才退出。
   - **「清理PNG备份」按钮**（`gallery-ui.ts` 的 `openPngCleanDialog` + `store.ts` 的 `scanPngBackups/measurePngBackups/deletePngBackups`）：在「重建索引」和「删除前确认」之间。点开先统计原始 png 数量与占用（逐个 `getBlob` 读 `.size`，TT 无 stat 接口），再提供范围按钮【一周前】【一个月前】【全部】【取消】。判断新旧直接用 stamp（毫秒时间戳），只删 `.png`（webp / md 不动）。
 
 ### 落盘（实测确认）

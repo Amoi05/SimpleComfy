@@ -119,8 +119,8 @@ export interface RebuildResult {
 /** 重建索引分两个阶段：先重建索引，再缩略图清洗。 */
 export type RebuildPhase = 'index' | 'thumb';
 
-/** 重建索引进度回调：阶段 / 已处理张数 / 总张数。 */
-export type RebuildProgress = (phase: RebuildPhase, done: number, total: number) => void;
+/** 重建索引进度回调：阶段 / 已处理张数 / 总张数 / 当前阶段文案。 */
+export type RebuildProgress = (phase: RebuildPhase, done: number, total: number, label?: string) => void;
 
 /**
  * 扫描所有分组目录，把不在 gallery.json 里的 webp 加入索引。
@@ -129,6 +129,7 @@ export type RebuildProgress = (phase: RebuildPhase, done: number, total: number)
  */
 export async function rebuildIndex(onProgress?: RebuildProgress): Promise<RebuildResult> {
     const result: RebuildResult = { added: 0, alreadyIndexed: 0, skipped: 0, thumbsCreated: 0, thumbsDeleted: 0, mdDeleted: 0 };
+    onProgress?.('index', 0, 0, '正在扫描目录…');
 
     const map = await loadGalleryMap();
 
@@ -195,16 +196,19 @@ export async function rebuildIndex(onProgress?: RebuildProgress): Promise<Rebuil
 
     const total = pending.length;
     let done = 0;
-    onProgress?.('index', done, total);
+    // 进度条以「读 md」为准：每读完一个参数文件推进一格
+    onProgress?.('index', 0, total, total ? '正在读取参数文件…' : '没有需要读取的参数文件');
 
-    // 第二遍前先把所有 md 并发读完（无论是否已入索引都读，老图补搜索索引）
     const mdMap = new Map<string, string | null>();
     await runPool(
         pending.map((item) => async () => {
             mdMap.set(`${item.table}\u0000${item.key}`, await readBlobText(item.table, `${item.stamp}.md`));
+            done++;
+            onProgress?.('index', done, total, '正在读取参数文件…');
         }),
         LOAD_CONCURRENCY,
     );
+    onProgress?.('index', total, total, '正在判定归属并登记索引…');
 
     // 第二遍：逐张判定归属，登记项先攒起来，最后一次性批量写入（避免逐张读改写整表）
     const dirOwnerCache = new Map<string, { user: string; char: string } | null>();
@@ -212,8 +216,6 @@ export async function rebuildIndex(onProgress?: RebuildProgress): Promise<Rebuil
     const searchBuf = new Map<number, SearchIndexEntry>();
     const registerEntries: Array<{ hash: string; stamp: number; user: string; char: string }> = [];
     for (const { table, key, stamp } of pending) {
-        done++;
-
         const md = mdMap.get(`${table}\u0000${key}`) ?? null;
         // 补写搜索索引（幂等覆盖；让存量老图也能被关键词/lora/模型搜到）
         if (md) {
@@ -222,7 +224,6 @@ export async function rebuildIndex(onProgress?: RebuildProgress): Promise<Rebuil
 
         if (indexed.has(stamp)) {
             result.alreadyIndexed++;
-            onProgress?.('index', done, total);
             continue;
         }
 
@@ -257,7 +258,6 @@ export async function rebuildIndex(onProgress?: RebuildProgress): Promise<Rebuil
         if (!owner) {
             console.warn('[scu] 重建索引：缺 user/char，跳过:', table, key);
             result.skipped++;
-            onProgress?.('index', done, total);
             continue;
         }
 
@@ -269,11 +269,11 @@ export async function rebuildIndex(onProgress?: RebuildProgress): Promise<Rebuil
             dirOwner = owner;
             dirOwnerCache.set(table, owner);
         }
-        onProgress?.('index', done, total);
     }
 
     // 一次性批量登记（一次读改写 gallery.json，避免逐张写放大）
     if (registerEntries.length) {
+        onProgress?.('index', total, total, '正在写入图库索引…');
         try {
             await registerImages(registerEntries);
             result.added += registerEntries.length;
@@ -285,6 +285,7 @@ export async function rebuildIndex(onProgress?: RebuildProgress): Promise<Rebuil
 
     // 把本次扫描到的索引条目合并进现有整表，最后一次性写回 kv（同时刷新内存缓存）
     if (searchBuf.size) {
+        onProgress?.('index', total, total, '正在更新搜索索引…');
         const merged = await loadSearchIndex();
         for (const [stamp, entry] of searchBuf) {
             merged.set(stamp, entry);
@@ -307,6 +308,7 @@ export async function rebuildIndex(onProgress?: RebuildProgress): Promise<Rebuil
         }
     }
     if (archiveList.length) {
+        onProgress?.('index', total, total, '正在对账已移除的图片…');
         try {
             await archiveStamps(archiveList);
         } catch (err) {
@@ -336,7 +338,7 @@ export async function rebuildIndex(onProgress?: RebuildProgress): Promise<Rebuil
 
     const thumbTotal = missingThumbs.length + orphanThumbs.length;
     let thumbDone = 0;
-    onProgress?.('thumb', thumbDone, thumbTotal);
+    onProgress?.('thumb', thumbDone, thumbTotal, thumbTotal ? '正在清洗缩略图…' : '没有需要清洗的缩略图');
 
     await runPool(
         missingThumbs.map(({ stamp, ext }) => async () => {
@@ -351,7 +353,7 @@ export async function rebuildIndex(onProgress?: RebuildProgress): Promise<Rebuil
                 console.warn('[scu] 重建索引：补缩略图失败:', stamp, err);
             }
             thumbDone++;
-            onProgress?.('thumb', thumbDone, thumbTotal);
+            onProgress?.('thumb', thumbDone, thumbTotal, '正在清洗缩略图…');
         }),
         4,
     );
@@ -363,8 +365,9 @@ export async function rebuildIndex(onProgress?: RebuildProgress): Promise<Rebuil
         } catch (err) {
             console.warn('[scu] 重建索引：删除孤立缩略图失败:', stamp, err);
         }
-        onProgress?.('thumb', thumbDone, thumbTotal);
+        onProgress?.('thumb', thumbDone, thumbTotal, '正在清洗缩略图…');
     }
+    onProgress?.('thumb', thumbTotal, thumbTotal, '缩略图清洗完成');
 
     console.log('[scu] 重建索引完成:', result);
     return result;
