@@ -37,27 +37,34 @@ export interface LoraInfo {
  * 实测结构：顶层 `links` 数组里常含 `https://civitai.com/models/<id>?modelVersionId=<vid>`；
  * 没有 links 时退回到 `raw.civitai` 的 `modelId` + `id` 拼出同一地址。
  */
+/**
+ * civitai 链接统一改跳 civitai.red（镜像站），缓存里的旧 .com 链接也一并替换。
+ */
+export function toCivitaiRed(url: string): string {
+    return url.replace(/civitai\.com/gi, 'civitai.red');
+}
+
 function pickCivitaiUrl(item: Record<string, unknown>): string | undefined {
     const links = item.links;
     if (Array.isArray(links)) {
         const modelUrl = links.find(
-            (l): l is string => typeof l === 'string' && /^https?:\/\/(www\.)?civitai\.com\/models\//i.test(l),
+            (l): l is string => typeof l === 'string' && /^https?:\/\/(www\.)?civitai\.(com|red)\/models\//i.test(l),
         );
         if (modelUrl) {
-            return modelUrl;
+            return toCivitaiRed(modelUrl);
         }
         const anyUrl = links.find(
-            (l): l is string => typeof l === 'string' && /^https?:\/\/(www\.)?civitai\.com\//i.test(l),
+            (l): l is string => typeof l === 'string' && /^https?:\/\/(www\.)?civitai\.(com|red)\//i.test(l),
         );
         if (anyUrl) {
-            return anyUrl;
+            return toCivitaiRed(anyUrl);
         }
     }
     const civitai = (item.raw as { civitai?: Record<string, unknown> } | undefined)?.civitai;
     const modelId = civitai && typeof civitai.modelId === 'number' ? civitai.modelId : undefined;
     const versionId = civitai && typeof civitai.id === 'number' ? civitai.id : undefined;
     if (modelId) {
-        return `https://civitai.com/models/${modelId}` + (versionId ? `?modelVersionId=${versionId}` : '');
+        return `https://civitai.red/models/${modelId}` + (versionId ? `?modelVersionId=${versionId}` : '');
     }
     return undefined;
 }

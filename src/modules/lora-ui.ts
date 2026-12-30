@@ -15,8 +15,8 @@
  * 手动刷新 lora 列表时整目录清空重下。
  */
 
-import { fetchLoraList, type LoraInfo } from './comfy-api';
-import { openLoraThumbViewer } from './lora-thumb-viewer';
+import { fetchLoraList, toCivitaiRed, type LoraInfo } from './comfy-api';
+import { openLoraThumbViewer, type LoraImageParams } from './lora-thumb-viewer';
 import { getActiveWorkflow, getSettings, getWorkflows, persistWorkflows } from './config';
 import { readLoraStack, writeLoraStack, type LoraStrEntry } from './workflow-params';
 import { cacheLoraThumbFromUrl, listLoraThumbKeys, loadLoraList, loadLoraThumbInfo, pruneLoraThumbs, saveLoraCache } from './store';
@@ -134,6 +134,51 @@ function findInfo(file: string): LoraInfo | undefined {
     return loraCache.find((i) => i.file === file);
 }
 
+/** 封面图是否带生成参数（rgthree 的 civitai 示例图才有，本地封面没有）。 */
+function imageHasParams(img: Record<string, unknown>): boolean {
+    return !!(
+        img.positive ||
+        img.negative ||
+        img.steps !== undefined ||
+        img.cfg !== undefined ||
+        img.sampler ||
+        img.model
+    );
+}
+
+function extractParams(img: Record<string, unknown>): LoraImageParams {
+    return {
+        seed: img.seed as LoraImageParams['seed'],
+        steps: img.steps as LoraImageParams['steps'],
+        cfg: img.cfg as LoraImageParams['cfg'],
+        sampler: img.sampler as string | undefined,
+        model: img.model as string | undefined,
+        positive: img.positive as string | undefined,
+        negative: img.negative as string | undefined,
+        width: img.width as number | undefined,
+        height: img.height as number | undefined,
+    };
+}
+
+/**
+ * 找 lora 的展示图：优先第一张带参数的 civitai 示例图（作者封面图），
+ * 没有就退回第一张图（本地封面）；都没有返回 null。
+ */
+function displayImageOf(info: LoraInfo | undefined): { url: string; params?: LoraImageParams } | null {
+    const images = (info?.images ?? []).filter(
+        (i): i is NonNullable<typeof i> => !!i && typeof i.url === 'string' && !!i.url,
+    );
+    if (!images.length) {
+        return null;
+    }
+    const withParams = images.find((img) => imageHasParams(img as unknown as Record<string, unknown>));
+    const pick = withParams ?? images[0];
+    return {
+        url: pick.url as string,
+        params: withParams ? extractParams(withParams as unknown as Record<string, unknown>) : undefined,
+    };
+}
+
 /**
  * 从 lora 详情里取 civitai 模型页 URL（兼容旧缓存）：
  * 优先用规范化后的 civitaiUrl，其次现场从 links / raw.civitai 推算。
@@ -143,29 +188,29 @@ function civitaiUrlOf(info: LoraInfo | undefined): string {
         return '';
     }
     if (typeof info.civitaiUrl === 'string' && info.civitaiUrl) {
-        return info.civitaiUrl;
+        return toCivitaiRed(info.civitaiUrl);
     }
     const raw = info as unknown as Record<string, unknown>;
     const links = raw.links;
     if (Array.isArray(links)) {
         const model = links.find(
-            (l): l is string => typeof l === 'string' && /^https?:\/\/(www\.)?civitai\.com\/models\//i.test(l),
+            (l): l is string => typeof l === 'string' && /^https?:\/\/(www\.)?civitai\.(com|red)\/models\//i.test(l),
         );
         if (model) {
-            return model;
+            return toCivitaiRed(model);
         }
         const any = links.find(
-            (l): l is string => typeof l === 'string' && /^https?:\/\/(www\.)?civitai\.com\//i.test(l),
+            (l): l is string => typeof l === 'string' && /^https?:\/\/(www\.)?civitai\.(com|red)\//i.test(l),
         );
         if (any) {
-            return any;
+            return toCivitaiRed(any);
         }
     }
     const civitai = (raw.raw as { civitai?: Record<string, unknown> } | undefined)?.civitai;
     const modelId = civitai && typeof civitai.modelId === 'number' ? civitai.modelId : undefined;
     const versionId = civitai && typeof civitai.id === 'number' ? civitai.id : undefined;
     if (modelId) {
-        return `https://civitai.com/models/${modelId}` + (versionId ? `?modelVersionId=${versionId}` : '');
+        return `https://civitai.red/models/${modelId}` + (versionId ? `?modelVersionId=${versionId}` : '');
     }
     return '';
 }
@@ -175,11 +220,11 @@ function selectedItemHtml(entry: LoraStrEntry, idx: number): string {
     const missing = isMissing(entry.lora);
     const off = entry.hidden === true;
     const info = findInfo(entry.lora);
-    const urls = (info?.images ?? []).map((i) => i?.url).filter((u): u is string => !!u);
+    const disp = displayImageOf(info);
     const civitai = civitaiUrlOf(info);
     // 服务器上不存在就肯定没图：不画缩略图，也不留斜纹占位
-    const thumb = urls.length && !missing
-        ? `<div class="scu-lora-thumb scu-lora-sel-thumb" data-scu-role="thumb" data-scu-lora="${escapeHtml(entry.lora)}" data-scu-civitai="${escapeHtml(civitai)}" data-scu-thumb-urls="${escapeHtml(urls.slice(0, 3).join('|'))}"></div>`
+    const thumb = disp && !missing
+        ? `<div class="scu-lora-thumb scu-lora-sel-thumb" data-scu-role="thumb" data-scu-lora="${escapeHtml(entry.lora)}" data-scu-civitai="${escapeHtml(civitai)}" data-scu-thumb-urls="${escapeHtml(disp.url)}"></div>`
         : '';
     const pair = `${entry.weight}, ${entry.text_encoder_weight}`;
     return `
@@ -204,12 +249,12 @@ function selectedItemHtml(entry: LoraStrEntry, idx: number): string {
 
 /** 生成候选列表里单个 lora 的 HTML。 */
 function candidateItemHtml(info: LoraInfo): string {
-    const urls = (info.images ?? []).map((i) => i?.url).filter((u): u is string => !!u);
+    const disp = displayImageOf(info);
     const trigger = (info.trainedWords ?? []).slice(0, 3).join(', ');
     const civitai = civitaiUrlOf(info);
     // 没拉到预览图就不占位，省掉那个方格
-    const thumb = urls.length
-        ? `<div class="scu-lora-thumb" data-scu-role="thumb" data-scu-lora="${escapeHtml(info.file)}" data-scu-civitai="${escapeHtml(civitai)}" data-scu-thumb-urls="${escapeHtml(urls.slice(0, 3).join('|'))}"></div>`
+    const thumb = disp
+        ? `<div class="scu-lora-thumb" data-scu-role="thumb" data-scu-lora="${escapeHtml(info.file)}" data-scu-civitai="${escapeHtml(civitai)}" data-scu-thumb-urls="${escapeHtml(disp.url)}"></div>`
         : '';
     return `
         <div class="scu-lora-cand" data-scu-cand-file="${escapeHtml(info.file)}">
@@ -506,10 +551,12 @@ function bind(): void {
         // 缩略图：先拦下，别让点击冒泡成「加入已选」
         const thumb = (e.target as HTMLElement).closest<HTMLElement>('[data-scu-role="thumb"]');
         if (thumb) {
-            // 优先打开原始大图；老缓存没有来源记录时退回用缩略图本身，保证「点开的就是看到的那张」
-            const url = thumb.dataset.scuThumbOk || thumbFallback.get(thumb) || '';
+            const info = findInfo(thumb.dataset.scuLora ?? '');
+            const disp = displayImageOf(info);
+            // 优先用当前展示图的地址（与参数对应）；拿不到再退回缩略图来源/缩略图本身
+            const url = disp?.url || thumb.dataset.scuThumbOk || thumbFallback.get(thumb) || '';
             if (url) {
-                openLoraThumbViewer(url, thumb.dataset.scuCivitai || undefined);
+                openLoraThumbViewer(url, thumb.dataset.scuCivitai || undefined, disp?.params);
             }
             return;
         }

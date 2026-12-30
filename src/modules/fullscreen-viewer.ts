@@ -620,9 +620,10 @@ export function openFullscreenViewer(opts: FsOptions): void {
             rightParts.push(textBlock('正面提示词', mainPrompt));
         }
 
-        // 内容全空 → 空提示
+        // 内容全空 → 空提示；但 head 里有 user/char 跳转按钮时仍要显示 head
         if (!leftParts.length && !rightParts.length) {
-            promptTextEl.innerHTML = '<div class="scu-fs-meta-empty">⚠️这张图没有记录提示词</div>';
+            const emptyHtml = '<div class="scu-fs-meta-empty">⚠️这张图没有记录提示词</div>';
+            promptTextEl.innerHTML = headParts.length ? html + emptyHtml : emptyHtml;
             return;
         }
         html +=
@@ -957,6 +958,10 @@ export function openFullscreenViewer(opts: FsOptions): void {
                 } else {
                     step(-1);
                 }
+            } else if (swipeDY < -TH && Math.abs(swipeDY) > Math.abs(swipeDX) * 1.2) {
+                // 上划 → 显示/隐藏提示词详情；同样抬高 movedDist 防止松手 click 误关
+                movedDist = Math.max(movedDist, Math.abs(swipeDY));
+                togglePrompt();
             }
         }
     });
@@ -1052,6 +1057,12 @@ export function openFullscreenViewer(opts: FsOptions): void {
             return;
         }
         if (ev.key === 'ArrowUp' || ev.key === 'ArrowDown') {
+            ev.preventDefault();
+            ev.stopPropagation();
+            togglePrompt();
+            return;
+        }
+        if (ev.key === ' ' || ev.key === 'Spacebar') {
             ev.preventDefault();
             ev.stopPropagation();
             togglePrompt();

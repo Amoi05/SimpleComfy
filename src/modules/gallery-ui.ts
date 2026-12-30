@@ -150,8 +150,7 @@ export function jumpToGallery(user: string, char: string, date = ''): void {
     favoritesOnly = false;
     filterOpen = true;
     // 从日志跳过来是为了看筛选结果，顺手展开搜索面板（筛选栏在里面）
-    moreOpen = false;
-    appearanceOpen = false;
+    settingsOpen = false;
     currentPage = 0;
     switchToGalleryHook?.();
 }
@@ -293,11 +292,9 @@ async function openImageDir(): Promise<void> {
     }
 }
 
-/** 每页张数的 localStorage key（跨刷新保留）。 */
-const PAGESIZE_LS_KEY = 'scu-gallery-pagesize';
-
-/** 缩略图尺寸 / 网格间距 / 圆角尺寸的 localStorage key。 */
-const THUMBSIZE_LS_KEY = 'scu-gallery-thumbsize';
+/** 网格行数 / 列数、网格间距 / 圆角尺寸的 localStorage key（跨刷新保留）。 */
+const ROWS_LS_KEY = 'scu-gallery-rows';
+const COLS_LS_KEY = 'scu-gallery-cols';
 const GRIDGAP_LS_KEY = 'scu-gallery-gridgap';
 const RADIUS_LS_KEY = 'scu-gallery-radius';
 
@@ -323,24 +320,19 @@ function writeNum(key: string, value: number): void {
     }
 }
 
-/** 从 localStorage 读每页张数；非法或缺失返回默认值。 */
-function readPageSize(): number {
-    return readNum(PAGESIZE_LS_KEY, 20, 1);
-}
+/** 当前网格行数 / 列数（每页 = 行 × 列），跨刷新保留。 */
+let rows = readNum(ROWS_LS_KEY, 5, 1);
+let cols = readNum(COLS_LS_KEY, 5, 1);
 
-/** 当前每页张数（两个入口共用）。 */
-let pageSize = readPageSize();
+/** 当前每页张数 = 行 × 列（两个入口共用）。 */
+let pageSize = rows * cols;
 
-/** 缩略图格子最大边长（px）、网格间距（px）、圆角（px），都跨刷新保留。 */
-let thumbSize = readNum(THUMBSIZE_LS_KEY, 160, 60);
+/** 网格间距（px）、圆角（px），都跨刷新保留。 */
 let gridGap = readNum(GRIDGAP_LS_KEY, 8, 0);
 let thumbRadius = readNum(RADIUS_LS_KEY, 6, 0);
 
-/** 「更多」里的「外观」子面板是否展开（纯 UI 状态，不持久化）。 */
-let appearanceOpen = false;
-
-/** 「更多」手风琴是否展开（纯 UI 状态，不持久化）。 */
-let moreOpen = false;
+/** 设置面板（原「外观」+「更多」合并）是否展开（纯 UI 状态，不持久化）。 */
+let settingsOpen = false;
 
 /** 当前页码（0 起，两个入口共用）。 */
 let currentPage = 0;
@@ -933,12 +925,12 @@ function updatePagerUi(scope: ParentNode): void {
         el.value = String(page + 1);
         el.max = String(totalPages);
     });
-    // 每页张数 / 缩略图尺寸 / 网格间距框始终回显当前值，避免刷新后空白
-    scope.querySelectorAll<HTMLInputElement>('[data-scu-role="gallery-pagesize"]').forEach((el) => {
-        el.value = String(pageSize);
+    // 行数 / 列数 / 网格间距 / 圆角框始终回显当前值，避免刷新后空白
+    scope.querySelectorAll<HTMLInputElement>('[data-scu-role="gallery-rows"]').forEach((el) => {
+        el.value = String(rows);
     });
-    scope.querySelectorAll<HTMLInputElement>('[data-scu-role="gallery-thumbsize"]').forEach((el) => {
-        el.value = String(thumbSize);
+    scope.querySelectorAll<HTMLInputElement>('[data-scu-role="gallery-cols"]').forEach((el) => {
+        el.value = String(cols);
     });
     scope.querySelectorAll<HTMLInputElement>('[data-scu-role="gallery-gridgap"]').forEach((el) => {
         el.value = String(gridGap);
@@ -955,7 +947,7 @@ function refreshCurrentGrid(): void {
     currentRefresh?.();
 }
 
-/** 同步三个互斥面板（外观 / 搜索 / 更多）的显示与按钮高亮。 */
+/** 同步两个互斥面板（设置 / 搜索）的显示与按钮高亮。 */
 function syncToolbarPanels(root: HTMLElement): void {
     const set = (sel: string, open: boolean): void => {
         const el = root.querySelector<HTMLElement>(sel);
@@ -963,11 +955,9 @@ function syncToolbarPanels(root: HTMLElement): void {
             el.style.display = open ? '' : 'none';
         }
     };
-    set('.scu-gallery-appearance', appearanceOpen);
+    set('.scu-gallery-settings-panel', settingsOpen);
     set('.scu-gallery-search', filterOpen);
-    set('.scu-gallery-more-panel', moreOpen);
-    root.querySelector('.scu-gallery-appearance-btn')?.classList.toggle('scu-open', appearanceOpen);
-    root.querySelector('.scu-gallery-more-btn')?.classList.toggle('scu-open', moreOpen);
+    root.querySelector('.scu-gallery-settings-btn')?.classList.toggle('scu-open', settingsOpen);
     const filterBtn = root.querySelector('.scu-gallery-filter-btn');
     if (filterBtn) {
         const hasFilter = !!(filterUser || filterChar || filterDate || appliedKeyword);
@@ -1064,8 +1054,7 @@ function bindGalleryActions(
             ev.stopPropagation();
             const next = !filterOpen;
             filterOpen = next;
-            appearanceOpen = false;
-            moreOpen = false;
+            settingsOpen = false;
             syncToolbarPanels(root);
             // 第一次展开搜索面板时，把筛选栏 HTML 生出来（之前为空槽）
             if (next) {
@@ -1123,11 +1112,10 @@ function bindGalleryActions(
         }
         if (action === 'gallery-filter-clear') {
             ev.stopPropagation();
+            // 只清 user / char / 日期这行的选择，不动搜索词
             filterUser = '';
             filterChar = '';
             filterDate = '';
-            filterKeyword = '';
-            appliedKeyword = '';
             currentPage = 0;
             rerenderFilterBar();
             refreshPage();
@@ -1159,20 +1147,12 @@ function bindGalleryActions(
             box.dispatchEvent(new Event('change', { bubbles: true }));
             return;
         }
-        if (action === 'gallery-more-toggle') {
+        if (action === 'gallery-settings-toggle') {
             ev.stopPropagation();
-            moreOpen = !moreOpen;
-            appearanceOpen = false;
+            settingsOpen = !settingsOpen;
             filterOpen = false;
             syncToolbarPanels(root);
             return;
-        }
-        if (action === 'gallery-appearance-toggle') {
-            ev.stopPropagation();
-            appearanceOpen = !appearanceOpen;
-            filterOpen = false;
-            moreOpen = false;
-            syncToolbarPanels(root);
         }
     }, true);
 
@@ -1240,13 +1220,28 @@ function bindGalleryActions(
             refreshPage();
             return;
         }
-        if (el.dataset.scuRole === 'gallery-thumbsize') {
+        if (el.dataset.scuRole === 'gallery-rows') {
             ev.stopPropagation();
             const n = parseInt((el as HTMLInputElement).value, 10);
-            if (Number.isFinite(n) && n >= 60) {
-                thumbSize = Math.min(n, 600);
-                writeNum(THUMBSIZE_LS_KEY, thumbSize);
+            if (Number.isFinite(n) && n >= 1) {
+                rows = n;
+                writeNum(ROWS_LS_KEY, rows);
+                pageSize = rows * cols;
+                currentPage = 0;
+                refreshPage();
+            }
+            return;
+        }
+        if (el.dataset.scuRole === 'gallery-cols') {
+            ev.stopPropagation();
+            const n = parseInt((el as HTMLInputElement).value, 10);
+            if (Number.isFinite(n) && n >= 1) {
+                cols = n;
+                writeNum(COLS_LS_KEY, cols);
+                pageSize = rows * cols;
+                currentPage = 0;
                 relayoutGrid();
+                refreshPage();
             }
             return;
         }
@@ -1257,17 +1252,6 @@ function bindGalleryActions(
                 gridGap = Math.min(n, 40);
                 writeNum(GRIDGAP_LS_KEY, gridGap);
                 relayoutGrid();
-            }
-            return;
-        }
-        if (el.dataset.scuRole === 'gallery-pagesize') {
-            ev.stopPropagation();
-            const n = parseInt((el as HTMLInputElement).value, 10);
-            if (Number.isFinite(n) && n >= 1) {
-                pageSize = n;
-                writeNum(PAGESIZE_LS_KEY, n);
-                currentPage = 0;
-                refreshPage();
             }
             return;
         }
@@ -1375,11 +1359,8 @@ const CLEAN_PNG_ICON =
 /** 放大镜图标（搜索按钮，font-awesome）。 */
 const SEARCH_ICON = '<i class="fa-solid fa-magnifying-glass"></i>';
 
-/** 外观按钮图标（调色板，font-awesome）。 */
-const APPEARANCE_ICON = '<i class="fa-solid fa-palette"></i>';
-
-/** 「更多」按钮图标（省略号，font-awesome）。 */
-const MORE_ICON = '<i class="fa-solid fa-ellipsis"></i>';
+/** 设置按钮图标（齿轮，font-awesome）。 */
+const SETTINGS_ICON = '<i class="fa-solid fa-gear"></i>';
 
 /** HTML 转义（筛选下拉的选项文本 / 值）。 */
 function escapeHtml(s: string): string {
@@ -1427,6 +1408,7 @@ function filterBarHtml(): string {
     // 日期下拉：所有有图的日期，新→旧
     const dates = [...new Set(allItems.map((it) => stampToDay(it.stamp)))].sort((a, b) => b.localeCompare(a));
     const dateOpts = optionsHtml(dates.map((d) => ({ value: d, label: d })), filterDate);
+    const rowHasFilter = !!(filterUser || filterChar || filterDate);
     return `
         <div class="scu-gallery-filter-wrap">
             <div class="scu-gallery-keyword">
@@ -1443,6 +1425,7 @@ function filterBarHtml(): string {
                 <label class="scu-gallery-filter-item">日期
                     <select class="scu-input scu-gallery-filter-select" data-scu-role="filter-date">${dateOpts}</select>
                 </label>
+                <button class="scu-btn scu-gallery-filter-clear" data-scu-action="gallery-filter-clear"${rowHasFilter ? '' : ' disabled'}>清除筛选</button>
             </div>
         </div>
     `;
@@ -1450,8 +1433,8 @@ function filterBarHtml(): string {
 
 /**
  * 图库顶部工具栏 HTML（内嵌页使用）。
- * 常显：左 [◀ (m) /n ▶]  右 [收藏夹][打开文件夹][刷新][外观][搜索][更多]
- * 三个面板（外观 / 搜索 / 更多）互斥展开。
+ * 常显：左 [◀ (m) /n ▶]  右 [刷新][文件夹][设置][搜索][收藏]
+ * 两个面板（设置 / 搜索）互斥展开。
  */
 export function galleryToolbarHtml(): string {
     const hasFilter = !!(filterUser || filterChar || filterDate || appliedKeyword);
@@ -1469,60 +1452,51 @@ export function galleryToolbarHtml(): string {
                     </button>
                 </div>
                 <div class="scu-gallery-row-right">
-                    <button class="scu-btn scu-btn-icon scu-gallery-fav-mode${favoritesOnly ? ' scu-open scu-gallery-filter-active' : ''}" data-scu-action="gallery-fav-toggle" title="只看收藏（收藏夹）">
-                        <i class="fa-solid fa-star"></i>
-                    </button>
+                    <button class="scu-btn scu-btn-icon scu-gallery-refresh" data-scu-action="gallery-refresh" title="刷新">${REFRESH_ICON}</button>
                     ${
                         isMobileClient()
                             ? ''
                             : `<button class="scu-btn scu-btn-icon scu-gallery-opendir" data-scu-action="gallery-open-dir" title="打开图片文件夹">${OPEN_DIR_ICON}</button>`
                     }
-                    <button class="scu-btn scu-btn-icon scu-gallery-refresh" data-scu-action="gallery-refresh" title="刷新">${REFRESH_ICON}</button>
-                    <button class="scu-btn scu-btn-icon scu-gallery-appearance-btn${appearanceOpen ? ' scu-open' : ''}" data-scu-action="gallery-appearance-toggle" title="外观设置">${APPEARANCE_ICON}</button>
+                    <button class="scu-btn scu-btn-icon scu-gallery-settings-btn${settingsOpen ? ' scu-open' : ''}" data-scu-action="gallery-settings-toggle" title="设置">${SETTINGS_ICON}</button>
                     <button class="scu-btn scu-btn-icon scu-gallery-filter-btn${filterOpen || hasFilter ? ' scu-gallery-filter-active' : ''}" data-scu-action="gallery-filter-toggle" title="搜索筛选">${SEARCH_ICON}</button>
-                    <button class="scu-btn scu-btn-icon scu-gallery-more-btn${moreOpen ? ' scu-open' : ''}" data-scu-action="gallery-more-toggle" title="更多设置">${MORE_ICON}</button>
+                    <button class="scu-btn scu-btn-icon scu-gallery-fav-mode${favoritesOnly ? ' scu-open scu-gallery-filter-active' : ''}" data-scu-action="gallery-fav-toggle" title="只看收藏（收藏夹）">
+                        <i class="fa-solid fa-star"></i>
+                    </button>
                 </div>
             </div>
-            <div class="scu-gallery-more scu-gallery-appearance"${appearanceOpen ? '' : ' style="display:none"'}>
+            <div class="scu-gallery-more scu-gallery-settings-panel"${settingsOpen ? '' : ' style="display:none"'}>
                 <div class="scu-gallery-more-row">
-                    <label class="scu-gallery-num-field">每页显示
-                        <input class="scu-input scu-input-num scu-gallery-jump scu-no-spin" type="number" min="1" data-scu-role="gallery-pagesize">
-                        <span>张</span>
-                    </label>
-                    <label class="scu-gallery-num-field">缩略图最大
-                        <input class="scu-input scu-input-num scu-gallery-jump scu-no-spin" type="number" min="60" max="600" step="10" data-scu-role="gallery-thumbsize">
-                        <span>px</span>
+                    <label class="scu-gallery-num-field">显示
+                        <input class="scu-input scu-input-num scu-gallery-jump scu-no-spin" type="number" min="1" data-scu-role="gallery-rows">
+                        <span>行</span>
+                        <input class="scu-input scu-input-num scu-gallery-jump scu-no-spin" type="number" min="1" data-scu-role="gallery-cols">
+                        <span>列</span>
                     </label>
                     <label class="scu-gallery-num-field">网格间距
                         <input class="scu-input scu-input-num scu-gallery-jump scu-no-spin" type="number" min="0" max="40" data-scu-role="gallery-gridgap">
                         <span>px</span>
                     </label>
-                    <label class="scu-gallery-num-field">圆角尺寸
+                    <label class="scu-gallery-num-field">圆角
                         <input class="scu-input scu-input-num scu-gallery-jump scu-no-spin" type="number" min="0" max="40" data-scu-role="gallery-radius">
                         <span>px</span>
                     </label>
                 </div>
                 <div class="scu-gallery-more-row">
-                    <span class="scu-gallery-num-field">按钮显示</span>
+                    <span class="scu-gallery-num-field">按钮</span>
                     ${showFavToggleHtml()}
                     ${galleryActionSelectHtml()}
+                    ${deleteConfirmToggleHtml()}
+                    ${downloadMetaToggleHtml()}
                 </div>
-            </div>
-            <div class="scu-gallery-more scu-gallery-search"${filterOpen ? '' : ' style="display:none"'}>
-                <div class="scu-gallery-more-row scu-gallery-filter-head">
-                    <span class="scu-hint">分类搜索</span>
-                    <button class="scu-btn scu-gallery-filter-clear" data-scu-action="gallery-filter-clear"${hasFilter ? '' : ' disabled'}>清除筛选</button>
-                </div>
-                <div class="scu-gallery-filter-slot">
-                    ${filterOpen || hasFilter ? filterBarHtml() : ''}
-                </div>
-            </div>
-            <div class="scu-gallery-more scu-gallery-more-panel"${moreOpen ? '' : ' style="display:none"'}>
                 <div class="scu-gallery-more-row">
                     <button class="scu-btn scu-gallery-rebuild" data-scu-action="rebuild-index" title="把目录里未入索引的图补登记">${REBUILD_ICON}<span>重建索引</span></button>
                     <button class="scu-btn scu-gallery-cleanpng" data-scu-action="clean-png" title="清理原始 png 备份存档">${CLEAN_PNG_ICON}<span>清理PNG备份</span></button>
-                    ${deleteConfirmToggleHtml()}
-                    ${downloadMetaToggleHtml()}
+                </div>
+            </div>
+            <div class="scu-gallery-more scu-gallery-search"${filterOpen ? '' : ' style="display:none"'}>
+                <div class="scu-gallery-filter-slot">
+                    ${filterOpen || hasFilter ? filterBarHtml() : ''}
                 </div>
             </div>
         </div>
@@ -1543,9 +1517,9 @@ export function galleryPagerHtml(): string {
     `;
 }
 
-/** 把当前缩略图尺寸 / 网格间距 / 圆角写到容器的 CSS 变量上（网格会在翻页时重建，变量必须挂在不会重建的外层）。 */
+/** 把当前网格列数 / 网格间距 / 圆角写到容器的 CSS 变量上（网格会在翻页时重建，变量必须挂在不会重建的外层）。 */
 function applyGridStyle(root: HTMLElement): void {
-    root.style.setProperty('--scu-thumb-size', `${thumbSize}px`);
+    root.style.setProperty('--scu-grid-cols', String(cols));
     root.style.setProperty('--scu-grid-gap', `${gridGap}px`);
     root.style.setProperty('--scu-thumb-radius', `${thumbRadius}px`);
 }
@@ -1620,7 +1594,8 @@ export function mountGallery(container: HTMLElement): void {
         }
         const clearBtn = container.querySelector<HTMLButtonElement>('.scu-gallery-filter-clear');
         if (clearBtn) {
-            clearBtn.disabled = !hasFilter;
+            // 清除筛选只针对 user / char / 日期这行，搜索词不算
+            clearBtn.disabled = !(filterUser || filterChar || filterDate);
         }
     };
     // 翻页/跳页/改每页张数/筛选：用缓存，不重扫盘

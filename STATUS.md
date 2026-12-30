@@ -103,17 +103,17 @@
   - **缩略图缓存「代次号」`thumbEpoch`**：`clearThumbCache()` 每次重扫盘递增代次；`getThumbUrl` 的任务内记下启动时代次，写入 `thumbUrlCache` 前校验代次未变才写。否则「还在飞的旧懒生成任务」会把 url 塞进刚清空的新缓存、和新一轮扫描交错（刷新瞬间闪白）。懒生成成功后 `presentThumbs.add(stamp)` 补登记，本会话再翻回来不必重走原图懒生成。
   - 缩略图未加载时格子占位底色 = `rgba(128,128,128,0.5)`（50% 透明中灰），图片 `object-fit:cover` 加载后盖住它，避免「突然白一下再刷出来」的刺眼感。
   - 全屏大图仍读原图（清晰度不降）。
-  - 「每页 N 张」存 localStorage（key `scu-gallery-pagesize`），刷新后保留；默认 20。
-  - **缩略图尺寸 / 网格间距 / 圆角可调**（`scu-gallery-thumbsize` 默认 160px、`scu-gallery-gridgap` 默认 8px、`scu-gallery-radius` 默认 6px，都存 localStorage）：格子保持 1:1 方块，列宽 = 最大尺寸（`minmax(var(--scu-thumb-size), 1fr)`），圆角写进 `--scu-thumb-radius`。
-  - **工具栏只留常用**（`galleryToolbarHtml()`）：常显 `◀ m/n ▶` + `跳到第[]页` + [打开文件夹（仅桌面，在刷新左边）] + 刷新 + 「更多 ▾」；「更多」里：① 重建索引 / 清理PNG备份 / 删除前确认 / 下载提示词 / 「外观」按钮（点它才展开每页张数 / 缩略图尺寸 / 网格间距 / 圆角 / 右下角按钮下拉框）② 分类搜索标题行 ③ 筛选框。原「共 X 张图片」计数行已移除（`updatePagerUi` 里仍保留写 `data-scu-role="gallery-count"` 的代码，但 toolbar 里已无对应元素，等于空转）。手机端不输出「打开文件夹」（`isMobileClient()`）。
-  - **图库格子右下角按钮模式**（`settings.galleryActionBtn`，`'none' | 'delete' | 'download'`，默认 `'delete'`；是它取代了旧的 `showDeleteBtn`）：`'delete'` 显示删除 x、`'download'` 同位置换成下载按钮（`gallery-download`，复用 `downloadImageWithMeta`，连同 `downloadMetaMd` 设置一起）、`'none'` 不显示。设置项是外观面板里「按钮显示」文字后的**三选一分段滑块**（顺序：删除 / 下载 / 不显示，样式对齐 `scu-gallery-confirm` 的 28px 高边框圆角，选中段用引号色高亮），改后 `refreshPage()` 重渲染。同行的「收藏」开关在滑块左边。
-  - 「下载提示词」开关（`settings.downloadMetaMd`，原在设置面板「更多→生成」，已移到图库「更多」）复用 `scu-gallery-confirm` 滑块样式。
+  - 网格固定「行 × 列」（`scu-gallery-rows` / `scu-gallery-cols`，默认各 5，都存 localStorage），每页 = 行×列；旧的 `scu-gallery-pagesize` / `scu-gallery-thumbsize` 键已废弃（测试阶段不做迁移）。
+  - **网格间距 / 圆角可调**（`scu-gallery-gridgap` 默认 8px、`scu-gallery-radius` 默认 6px，都存 localStorage）：格子保持 1:1 方块，列数由 `--scu-grid-cols` 决定（列越多图越小），圆角写进 `--scu-thumb-radius`。
+  - **工具栏只留常用**（`galleryToolbarHtml()`）：常显 `◀ m/n ▶` + `跳到第[]页`，右列按序 [刷新][打开文件夹(仅桌面)][设置][搜索][收藏]；「设置」与「搜索」两个面板互斥（`syncToolbarPanels()` 同步 `settingsOpen`/`filterOpen`）。原「共 X 张图片」计数行已移除（`updatePagerUi` 里仍保留写 `data-scu-role="gallery-count"` 的代码，但 toolbar 里已无对应元素，等于空转）。手机端不输出「打开文件夹」（`isMobileClient()`）。
+  - **图库格子右下角按钮模式**（`settings.galleryActionBtn`，`'none' | 'delete' | 'download'`，默认 `'delete'`；是它取代了旧的 `showDeleteBtn`）：`'delete'` 显示删除 x、`'download'` 同位置换成下载按钮（`gallery-download`，复用 `downloadImageWithMeta`，连同 `downloadMetaMd` 设置一起）、`'none'` 不显示。设置项是设置面板「按钮」一行的**三选一分段滑块**（顺序：删除 / 下载 / 不显示，样式对齐 `scu-gallery-confirm` 的 28px 高边框圆角，选中段用引号色高亮），改后 `refreshPage()` 重渲染。同行的「收藏」「删除前确认」「下载提示词」开关都并排在这行。
+  - 「下载提示词」开关（`settings.downloadMetaMd`，原在设置面板「更多→生成」，已移到图库「设置」面板）复用 `scu-gallery-confirm` 滑块样式。
   - **收藏夹**（`store.ts` 的 `toggleFavorite/isFavorite/ensureFavoritesLoaded` + `kv/index/favorites`）：
     - 收藏 = stamp 集合，存 `index` 表的 `favorites` key（`number[]`），与 `gallery.json` 分开；内存里一份 `favoriteSet` 缓存，三处（正文图标条 / 全屏大图 / 图库格子）共用。收藏不删除图片。
-    - 三处收藏按钮都是星标（空心/实心 + `scu-fav-on` 高亮金色），正文图标条与大图工具栏都放**第一个**；图库格子星标在**右上角**（`background: transparent`，无压黑三角，只带 `drop-shadow` 保证浅底可见），与右下角删除/下载分开，受 `settings.showFavBtn` 控制（外观面板的「显示收藏按钮」开关，默认 true）。
+    - 三处收藏按钮都是星标（空心/实心 + `scu-fav-on` 高亮金色），正文图标条与大图工具栏都放**第一个**；图库格子星标在**右上角**（`background: transparent`，无压黑三角，只带 `drop-shadow` 保证浅底可见），与右下角删除/下载分开，受 `settings.showFavBtn` 控制（图库「设置」面板的「收藏」开关，默认 true）。
     - **收藏状态三处同步**：`toggleFavorite` 改完内存缓存后 `document.dispatchEvent(new CustomEvent('scu-favorites-changed'))`，三处各自监听并刷新自己的星标（正文遍历 `.scu-img-slot` 调 `updateFavBtn`；大图 `syncFavBtn`，关闭时 `removeEventListener`；图库用 `favSyncRefresh` 重渲染当前页）。
     - **收藏的图不可删除**：各删除入口在动手前 `isFavorite(stamp)` → 是收藏就 toast 提示「这张图已收藏，取消收藏后才能删除」并 return（`gallery-ui.deleteItem`、`fullscreen-viewer.doDelete` 覆盖图库/正文大图、`chat-render.deleteCurrentImageNoConfirm` 与 `openImageDeleteMenu` 的「全部」分支）。「只删提示词」不删图，不受限。
-    - 工具栏「打开文件夹」左边是**收藏夹开关** `gallery-fav-mode`（手机端也有）：点一下切「只看收藏」视图（`favoritesOnly`，只显示收藏的图），再点退出；激活态金色高亮。`jumpToGallery`（从日志/大图跳过来）会关掉 `favoritesOnly` 避免看不到跳转结果。
+    - 工具栏右列最右是**收藏夹开关** `gallery-fav-mode`（手机端也有）：点一下切「只看收藏」视图（`favoritesOnly`，只显示收藏的图），再点退出；激活态金色高亮。`jumpToGallery`（从日志/大图跳过来）会关掉 `favoritesOnly` 避免看不到跳转结果。
   - **全屏删除**：见「图库删除」段。
   - **底部另有左右翻页大按钮**（`.scu-gallery-pager`）：复用 `gallery-prev/next` 委托，两个按钮平铺撑满一行；禁用态由 `updatePagerUi` 的通用选择器自动接管。
   - **「重建索引」按钮**（`rebuild-index.ts` / `rebuildIndex()`，刷新按钮左边）：扫所有分组目录，把**尚未写进 gallery.json 的时间戳命名 webp** 补登记（连接失败后手动塞图用）。
@@ -175,8 +175,9 @@ simplecomfy/
   - **`jumpToGallery(user, char, date='')`**：date 非空时图库额外按当天筛。
 - 切工作流下拉框后必须 `refresh()`，否则 lora 按钮的 `disabled` 状态不更新（曾是这个 bug 的根因）。
 - `comfy-api.ts` 的 `fetchLoraList` 会先规范化 weilin 返回：`trainedWords` 是 `{word, civitai, count}` **对象数组**（且混入大量整句描述噪音），用 `pickTrainedWords` 提纯——超 40 字符或带句号的丢弃，`civitai: true` 优先，最多 6 个；`images[].url` 有相对路径，要用 `baseUrl` 补全成绝对地址。
-- **civitai 模型页 URL**：lora 详情里模型页地址在顶层 `links` 数组（`https://civitai.com/models/<id>?modelVersionId=<vid>`），`pickCivitaiUrl` 归一成 `LoraInfo.civitaiUrl`；旧 kv 缓存没有该字段时 `civitaiUrlOf` 现场从 `links`/`raw.civitai` 兜底。
-- **lora 配图大图浮层**（`lora-thumb-viewer.ts`）：点浮层任意位置或 Esc 关闭）；有 civitai 地址时图片下方居中显示「在 civitai 查看」，点击走 `window.open`（桌面端 = 系统浏览器打开外链，返回 null 即移动端/被拦时复制到剪贴板）。
+- **civitai 模型页 URL**：lora 详情里模型页地址在顶层 `links` 数组（`https://civitai.com/models/<id>?modelVersionId=<vid>`），`pickCivitaiUrl` 归一成 `LoraInfo.civitaiUrl`；旧 kv 缓存没有该字段时 `civitaiUrlOf` 现场从 `links`/`raw.civitai` 兜底。跳转和拼 URL 一律走 `civitai.red`（`toCivitaiRed()` 把缓存里的旧 `.com` 也一起替换）。
+- **lora 配图大图浮层**（`lora-thumb-viewer.ts`）：点浮层任意位置或 Esc 关闭（点参数区不关闭）；有 civitai 地址时图片下方居中显示「在 civitai 查看」，点击走 `window.open`（桌面端 = 系统浏览器打开外链，返回 null 即移动端/被拦时复制到剪贴板）。
+  - **展示图优先带参数的 civitai 示例图**：rgthree 的 `images` 第 1 张是本地封面（无参数），后面才是带 `seed/steps/cfg/sampler/model/positive/negative` 的 civitai 示例图；缩略图和大图都取第一张带参数的（没有才退回本地封面），大图底部显示这张图的参数。参数通过文件名从缓存现取，不塞 DOM。
 - **lora 缩略图缓存在 store**（`lorathumbs` 表，webp 长边 96px 约几 KB）：列表从 store 读图，不再每次打开都挂 1~2MB 的远程原图；缺缓存时按需取原图（http url 或 weilin 的 base64）压成 webp 后落盘。`IntersectionObserver` 懒加载，滚动进视口才下。
   - **store key 只允许 `[A-Za-z0-9_.-]`**：中文/空格/括号的 lora 名必须洗成 `_` 再拼短哈希（`loraKey()`），否则整条写入失败（踩过：中文名与带空格名全部存不进去）。
   - 点「刷新 lora 列表」不再整表清空缩略图，改为按新列表差集清理：只删已不在列表里的 lora 的封面（`pruneLoraThumbs(keep)`），列表内已有缓存的保留不重下，新增的按需（懒加载）下载；配 `thumbGen` 代次号，避免「还在写旧图」和「刚清空」撞出陈旧缓存。单 key 删除失败只汇总记一条，不逐条刷屏。
@@ -254,15 +255,16 @@ simplecomfy/
 - 交互：
   - 最左/最右 14%（或键盘 ←/→）切图；**正文与图库都首尾循环**（最后一张点右回第一张）。只有一张时左右热区不显示。
   - **点图片本身 → 切换底部提示词遮罩**：点一下挂住显示，**再点一下才收起**（不再随鼠标移动自动收起）；不再用底部热区。
-  - 键盘 ↑/↓ 也可切换提示词。
+  - 键盘 ↑/↓ 也可切换提示词；**空格同样切换**；**手机单指上划**切换。
   - 提示词内容不止正面词：`parseMdMeta(md)` 解析 frontmatter，显示 模型 / 采样器 / 种子 / LoRA / 正面提示词模板 / 正文正面提示词 / 负面提示词。
   - **提示词详情为结构化 DOM（不是纯文本）**：首行 = user / char 标签 + 生成时间（yy-mm-dd hh:mm，靠右）→ 分隔线 → 模型/采样器/seed 标签一行 → LoRA 单独一行标签 → 正面提示词模板 / 正面提示词 / 负面提示词三块（标签加粗 + 复制图标）。参数/seed/LoRA 标签点击复制其值（不带前缀），三块各有复制按钮。
   - **user / char 标签点击跳图库**：点 user 只筛 user、点 char 只筛 char、旁边的组合图标按钮筛 user×char。流程：关全屏 → 打开背景抽屉（`#backgrounds-drawer-toggle.click()`）→ `jumpToGallery(u, c)`。跨模块走 `setJumpGalleryHook`（gallery-ui 模块加载时注入），避免与 gallery-ui 循环依赖。
+  - **无提示词但有 user/char 时，头部行（含跳转按钮）照常显示**，下方再显示「没有记录提示词」。
   - **提示词遮罩上的滚轮走原生滚动，不缩放**：`wheel` 监听里 `ev.target.closest('.scu-fs-prompt')` 命中就直接 return（不 preventDefault），否则才缩放。
   - **提示词遮罩 z-index 必须高于左右换图热区**（遮罩 4 > 热区 2）：否则想在遮罩上选词 / 点复制，点击会被换图热区抢走，一点就换图。
   - 点其他任意位置（含图片四周留白）、Esc、右上角 × → 退出。
   - **放大后单击图片无反应**（双击缩回 1 倍，不退出）；1 倍时单击图片仍退出。点图片外任意区域一律退出。
-  - **触屏设备不显示左右箭头**（`@media (hover: none), (pointer: coarse)` 下 `.scu-fs-zone-prev/next` 隐藏，靠滑动切图）。
+  - **触屏设备不显示左右箭头图标**（`@media (hover: none), (pointer: coarse)` 下只隐藏 zone 内 svg），**14% 热区仍可点按切图**，滑动切图也保留。
   - **工具栏顺序**：下载 / 缩小 / 放大 / 详情 / 删除。
   - **图片四周留白也算「其他位置」**，所以 `.scu-fs-img` 只占 90vw/88vh，不铺满。
   - **鼠标悬停指针**：未放大时 `cursor: default`（不显示放大镜）；放大后可拖拽时变 `grab`。
@@ -332,15 +334,14 @@ ImportTime: YYYY-MM-DD HH:mm:ss
 - 图标：方块停止 SVG（描边），红色 `#e66` 与失败态一致。
 
 ## 图库工具栏与存储路径
-- 工具栏一行两端对齐：左 `◀ [m] /n ▶`（页码输入框显示当前页号，右边 `/n` 固定总页数）；右一排 font-awesome 图标按钮 [收藏夹][打开文件夹(仅桌面)][刷新][外观][搜索][更多]。**外观 / 搜索 / 更多三个面板互斥**（点开一个自动收起另两个，`syncToolbarPanels()` 统一同步 `appearanceOpen`/`filterOpen`/`moreOpen`）。
-  - 外观面板：每页张数 / 缩略图尺寸 / 网格间距 / 圆角 / 右下角按钮下拉 / 显示收藏按钮开关。
-  - 搜索面板：分类搜索标题行（清除筛选按钮）+ 筛选栏（user/char/日期）。**关键词搜索**：筛选栏上方一行输入框 + 「搜索」按钮（**点按钮/回车才筛，打字不即时**），按 提示词/lora/模型/负面词 做空格分词子串匹配（全部小写）。
-  - 更多面板：重建索引 / 清理PNG备份 / 删除前确认 / 下载提示词。
+- 工具栏一行两端对齐：左 `◀ [m] /n ▶`（页码输入框显示当前页号，右边 `/n` 固定总页数）；右一排 font-awesome 图标按钮按序 [刷新][打开文件夹(仅桌面)][设置(齿轮)][搜索][收藏]。**设置 / 搜索两个面板互斥**（点开一个自动收起另一个，`syncToolbarPanels()` 统一同步 `settingsOpen`/`filterOpen`）。
+  - 设置面板（外观 + 更多合并）：显示行/列 + 网格间距 + 圆角；按钮行（收藏 / 删除|下载|不显示 / 删除前确认 / 下载提示词）；重建索引 / 清理PNG备份。
+  - 搜索面板：关键词行（输入框 + 搜索按钮）+ 筛选栏（user/char/日期 + 清除筛选按钮在行尾）。清除筛选只清 user/char/日期，不动搜索词。**关键词搜索**：点按钮/回车才筛，打字不即时，按 提示词/lora/模型/负面词 做空格分词子串匹配（全部小写）。
 - **`bindGalleryActions` 每个容器只绑一次**（`boundGalleryRoot`）：容器不随切页销毁，重复 bind 会让一个点击触发 N 次，「更多」被翻两次 = 看起来点不动。
 - **「删除前确认」是 `<label data-scu-action="gallery-confirm-label">`，点击由委托手动翻转 checkbox**：里面的 input 是 `pointer-events:none` + 零尺寸，靠 label 原生转发在嵌套面板里会失效（表现为选不了）。
-- **分类搜索栏用 grid 两列排**（`repeat(auto-fit, minmax(150px,1fr))` + 每项 `auto minmax(0,1fr)`），标签与下拉同 20px 行高才对齐；用 flex + inline 下拉曾出现「日期那格变竖排/上下错位」，别再改回 flex 行内布局。
+- **筛选栏用 grid 排**（宽屏 `repeat(4, minmax(0,1fr))` 一行放 user/char/日期/清除筛选，`@media (max-width: 600px)` 下改 `repeat(2, minmax(0,1fr))` 两行；每项 `auto minmax(0,1fr)`），标签与下拉同 20px 行高才对齐；用 flex + inline 下拉曾出现「日期那格变竖排/上下错位」，别再改回 flex 行内布局。
 - **关键词搜索索引是 `index` 表里的一条 kv（key=`search`），与 `gallery` 并列，不再单独建表**：整表 `Record<stamp, SearchIndexEntry>` 一次读写（7ms 级），不像旧的逐条 blob 要 1099 次往返（串行 5s+）。`loadSearchIndex()` 读一次进模块内存缓存后复用；`saveSearchEntry`/`deleteSearchEntry` 读改写整表**并同步更新内存缓存**（新增图/删图后立刻可搜）；`saveSearchIndexMap()` 整表覆盖写。**`rebuildIndex` 要在内存累积完一次性写回**（用 `saveSearchIndexMap`，不能逐张 `saveSearchEntry` 否则会读改写整表 1099 遍）。老图 md 只有封面引用、无参数时索引为空也属正常。图库网格以 `scanImages`（实际存在的图）为准，删本地文件后残留的孤儿索引天然匹配不到、不显示也不清理。
-- **`filterBarHtml()` 必须返回单个根元素**（现为 `.scu-gallery-filter-wrap` 包住关键词行 + 筛选栏）：`rerenderFilterBar()` 靠 `wrap.firstElementChild` + `replaceWith('.scu-gallery-filter-wrap')` 做单根替换。拆成两个根节点会导致每次 rerender 都 append 一个关键词行（堆成 N 个输入框）、并把筛选栏误替换掉 → 筛选栏消失。另：搜索/回车搜索后必须 `rerenderFilterBar()`，否则「清除筛选」按钮的 disabled 状态不刷新（搜完点不动）。
+- **`filterBarHtml()` 必须返回单个根元素**（现为 `.scu-gallery-filter-wrap` 包住关键词行 + 筛选栏）：`rerenderFilterBar()` 靠 `wrap.firstElementChild` + `replaceWith('.scu-gallery-filter-wrap')` 做单根替换。拆成两个根节点会导致每次 rerender 都 append 一个关键词行（堆成 N 个输入框）、并把筛选栏误替换掉 → 筛选栏消失。另：`rerenderFilterBar()` 还要刷新「清除筛选」按钮的 disabled 状态（它只看 user/char/日期这行是否有值，与搜索词无关）。
 - **图片目录不写死 `data/`**：`data_root` 各环境不同（安装版 `程序目录\data`、portable = 程序根目录、用户可自选），用 `get_runtime_paths` 返回的 `data_root` 拼 `_tauritavern/extension-store/simplecomfy/blobs/images`，`resourceDir` 只作兜底。写死 `data/` 会让 portable 版报「路径不存在」。
 - 打开走 `openPath`，被宿主 ACL 拦（`opener:allow-open-path` 未在能力白名单里）时回退 `revealItemInDir`（打开 blobs 并高亮 images，不会直接进目录）。
 - **移动端不显示路径、不能开文件夹**：Tauri opener 插件官方限定 Android/iOS **只支持 `openUrl`**，`openPath`/`revealItemInDir` 不支持，且 JS 绑定三平台都在（方法存在 ≠ 可用，探测方法存在性分不出桌面/移动端），只能靠 UA 判断。因此移动端点按钮改为弹窗告知「安卓可能存放于 `内部存储/Android/data/com.tauritavern.client/data/_tauritavern/...`」。
