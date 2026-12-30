@@ -66,11 +66,12 @@ root.addEventListener('click', (e) => {
 
 ## 版本管理 / 发布
 - 仓库：`https://github.com/Amoi05/SimpleComfy`
-- 两个长期分支：
-  - **`main`**（下载分发用分支）：只放 `readme.md` + `manifest.json` + `dist/`
-  - **`dev`**（完整源码）。
+- 长期分支：
+  - **`main`**（下载分发用分支）
+  - **`alpha`&&(测试用分支)
+  - **`dev`**（完整源码）
 - 版本更新流程：`dev` 上修改 → 本地 `npm run build` 验证 → commit + push 到 `dev`。
-- 推 `dev` 后，GitHub Actions会自动 build 并同步到 `main`，耗时约90s。
+- 推 `dev` 后，GitHub Actions会自动 build 并同步到 `alpha`，耗时约90s。
 
 ## 不越权
 - 用户说「给方案」就只给方案，别直接改。
@@ -82,7 +83,7 @@ root.addEventListener('click', (e) => {
 
 ## 版本号
 - 推送GitHub时有功能更新则更新版本号
-- 改版本号时同步：`manifest.version`、`PLUGIN_VERSION`
+- 改版本号时同步：`manifest.version`
 
 ## 存储
 st存储：全局存setting，聊天内容存聊天文件里

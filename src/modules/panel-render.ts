@@ -107,7 +107,7 @@ function paneConn(settings: ScuSettings): string {
                 <input class="scu-input scu-input-num" type="number" min="1" max="8" data-scu-setting="concurrency" value="${settings.concurrency}">
                 <label class="scu-label">超时(s)</label>
                 <input class="scu-input scu-input-num" type="number" min="0" max="3600" step="10" data-scu-setting="timeoutSec" value="${settings.timeoutSec}">
-                <div class="scu-hint">超时 = 0 时，只可手动结束或连不上 ComfyUI 时结束。</div>
+                <div class="scu-hint">超时 = 0 时，仅手动或连接报错时结束。</div>
             </div>
             <div class="scu-row">
                 <label class="scu-label">png 备份</label>
@@ -120,7 +120,7 @@ function paneConn(settings: ScuSettings): string {
             <div class="scu-row">
                 <label class="scu-label">生成后自动折叠正文图片</label>
                 <label class="scu-radio"><input class="scu-checkbox" type="checkbox" data-scu-setting="collapseAfterGen" ${settings.collapseAfterGen ? 'checked' : ''}></label>
-                <div class="scu-hint">（只在第一次生成时起效）</div>
+                <div class="scu-hint">（重新生成不折叠）</div>
             </div>
             <div class="scu-row">
                 <label class="scu-label">正文图片最大高度</label>

@@ -17,6 +17,7 @@ import { handleQueueAction } from './queue-ui';
 import { renderPanel, setActiveTab, getActiveTab, parseSizeText, toggleLoraInline } from './panel-render';
 import { openWorkflowPanel } from './workflow-panel';
 import { isLoraNodeClass } from './workflow-params';
+import { bindNumberWheel } from './number-wheel';
 
 /** 内嵌模式（挂进 backgrounds 抽屉）的面板元素，refresh 时同步刷新。 */
 let embeddedPanel: HTMLElement | null = null;
@@ -272,6 +273,7 @@ let queueSubscribed = false;
 
 /** 事件委托：处理面板内所有点击与配置变更。 */
 function bindEvents(panel: HTMLElement, onSwitchBg?: () => void): void {
+    bindNumberWheel(panel);
     panel.addEventListener('click', (e) => {
         const target = (e.target as HTMLElement).closest<HTMLElement>('[data-scu-action]');
         if (!target) {

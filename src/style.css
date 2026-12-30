@@ -802,7 +802,6 @@
 }
 
 .scu-label {
-    color: var(--SmartThemeEmColor, #aaa);
     font-size: 12px;
     min-width: 64px;
 }
@@ -824,7 +823,6 @@
     padding: 5px 8px;
     font-size: 13px;
     outline: none;
-    width: 100%;
     box-sizing: border-box;
 }
 
@@ -1069,11 +1067,17 @@
     color: var(--SmartThemeQuoteColor, #c9a);
 }
 
-.scu-lora-cand-head {
+.scu-lora-cand-head,
+.scu-lora-sel-head {
     display: flex;
     align-items: center;
     gap: 6px;
     margin-top: 4px;
+}
+
+.scu-lora-hide-te {
+    cursor: pointer;
+    user-select: none;
 }
 
 /* 已选区：全部显示（不折叠加限高），但有最小高度兜底约 7 行，避免内容少时两栏太矮 */
@@ -1318,28 +1322,28 @@
     text-overflow: ellipsis;
 }
 
-.scu-lora-pair {
+.scu-lora-num {
     flex: 0 0 auto;
-    width: 64px;
-    padding: 3px 6px;
+    width: 35px;
+    padding: 3px 4px;
     font-size: 11px;
     text-align: center;
 }
 
-/* 数字输入框去掉上下加减箭头（含 hover / focus 态），宽度按 0.95 这样的值刚好放下 */
-.scu-no-spin {
+/* 移除按钮比通用图标按钮小一号，默认实心引号色（覆盖 .scu-btn-icon 的透明底） */
+.scu-lora-remove {
+    padding: 2px;
+    background: var(--SmartThemeQuoteColor, #c9a);
+}
+
+/* 所有数字输入框去掉上下加减箭头（含 hover / focus 态），宽度按 0.95 这样的值刚好放下 */
+.scu-input[type="number"] {
     -moz-appearance: textfield;
     appearance: textfield;
 }
 
-.scu-no-spin:hover,
-.scu-no-spin:focus {
-    -moz-appearance: textfield;
-    appearance: textfield;
-}
-
-.scu-no-spin::-webkit-outer-spin-button,
-.scu-no-spin::-webkit-inner-spin-button {
+.scu-input[type="number"]::-webkit-outer-spin-button,
+.scu-input[type="number"]::-webkit-inner-spin-button {
     -webkit-appearance: none;
     appearance: none;
     display: none;
@@ -2250,7 +2254,7 @@
 }
 
 .scu-gallery-num-field .scu-input {
-    width: 52px;
+    width: 35px;
     height: 20px;
     padding: 0 6px;
     font-size: 11px;
@@ -2409,12 +2413,6 @@
     gap: 4px;
     font-size: 11px;
     color: var(--SmartThemeEmColor, #aaa);
-}
-
-.scu-gallery-jump {
-    width: 29px;
-    padding: 2px 4px;
-    font-size: 12px;
 }
 
 /* 分页输入框：显示当前页号，给宽一点 */
@@ -2839,10 +2837,6 @@
 }
 
 /* ---- 分辨率相关 ---- */
-
-.scu-input-size {
-    width: 120px;
-}
 
 .scu-input-size::placeholder {
     font-style: italic;

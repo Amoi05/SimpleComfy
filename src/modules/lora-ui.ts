@@ -36,6 +36,20 @@ let filterText = '';
 /** 当前选中的文件夹筛选项（'' = 全部）。 */
 let folderFilter = '';
 
+/** 「隐藏文本强度」开关的 localStorage key（纯显示偏好，跨刷新保留）。 */
+const HIDE_TE_LS_KEY = 'scu-lora-hide-te-weight';
+
+function readHideTeWeight(): boolean {
+    try {
+        return window.localStorage.getItem(HIDE_TE_LS_KEY) === '1';
+    } catch {
+        return false;
+    }
+}
+
+/** 是否隐藏已选行的文本强度输入框（隐藏只影响显示，不改写已保存的值）。 */
+let hideTeWeight = readHideTeWeight();
+
 /** 内嵌容器根节点引用。 */
 let rootEl: HTMLElement | null = null;
 
@@ -226,7 +240,10 @@ function selectedItemHtml(entry: LoraStrEntry, idx: number): string {
     const thumb = disp && !missing
         ? `<div class="scu-lora-thumb scu-lora-sel-thumb" data-scu-role="thumb" data-scu-lora="${escapeHtml(entry.lora)}" data-scu-civitai="${escapeHtml(civitai)}" data-scu-thumb-urls="${escapeHtml(disp.url)}"></div>`
         : '';
-    const pair = `${entry.weight}, ${entry.text_encoder_weight}`;
+    const weightInput = `<input class="scu-input scu-lora-num" type="number" step="0.05" data-scu-w="weight" data-scu-sel-index="${idx}" value="${escapeHtml(String(entry.weight))}" title="强度（Ctrl+滚轮可调）">`;
+    const teInput = hideTeWeight
+        ? ''
+        : `<input class="scu-input scu-lora-num" type="number" step="0.05" data-scu-w="te" data-scu-sel-index="${idx}" value="${escapeHtml(String(entry.text_encoder_weight))}" title="文本强度（Ctrl+滚轮可调）">`;
     return `
         <div class="scu-lora-selected-item${missing ? ' scu-lora-missing' : ''}${off ? ' scu-lora-off' : ''}" data-scu-sel-index="${idx}" draggable="true">
             ${thumb}
@@ -237,9 +254,10 @@ function selectedItemHtml(entry: LoraStrEntry, idx: number): string {
             <div class="scu-lora-selected-name" title="${escapeHtml(entry.lora)}">
                 ${escapeHtml(shortName(entry.lora))}${missing ? ' <span class="scu-lora-missing-tag">不存在</span>' : ''}
             </div>
-            <input class="scu-input scu-lora-pair scu-no-spin" type="text" inputmode="decimal" data-scu-w="pair" data-scu-sel-index="${idx}" value="${escapeHtml(pair)}" title="强度, 文本（如 1, 1 或 0.8）" placeholder="1, 1">
-            <button class="scu-btn scu-btn-icon scu-btn-danger" data-scu-action="remove-lora" data-scu-sel-index="${idx}" title="移除">
-                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+            ${weightInput}
+            ${teInput}
+            <button class="scu-btn scu-btn-icon scu-btn-danger scu-lora-remove" data-scu-action="remove-lora" data-scu-sel-index="${idx}" title="移除">
+                <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
             </button>
         </div>
     `;
@@ -407,7 +425,13 @@ function render(): void {
         <div class="scu-lora-inline-body">
             <div class="scu-lora-cols">
                 <div class="scu-lora-col-sel">
-                    <div class="scu-lora-section-title">已选（${selected.length}）</div>
+                    <div class="scu-lora-sel-head">
+                        <span class="scu-lora-section-title">已选（${selected.length}）</span>
+                        <span class="scu-spacer"></span>
+                        <label class="scu-mini-label scu-lora-hide-te" title="隐藏文本强度输入框（已设置的值仍保留并生效）">
+                            <input class="scu-checkbox" type="checkbox" data-scu-role="hide-te-weight"${hideTeWeight ? ' checked' : ''}> 隐藏文本强度
+                        </label>
+                    </div>
                     <div class="scu-lora-selected-list">${selectedHtml}</div>
                 </div>
                 <div class="scu-lora-col-cand">
@@ -591,6 +615,16 @@ function bind(): void {
             renderCandidateListOnly();
             return;
         }
+        if (el.dataset.scuRole === 'hide-te-weight') {
+            hideTeWeight = el.checked;
+            try {
+                window.localStorage.setItem(HIDE_TE_LS_KEY, hideTeWeight ? '1' : '0');
+            } catch {
+                // localStorage 不可用时只影响本次会话
+            }
+            render();
+            return;
+        }
         if (el.dataset.scuToggle === 'hidden') {
             const idx = Number(el.dataset.scuSelIndex);
             if (Number.isInteger(idx) && idx >= 0 && idx < selected.length) {
@@ -609,20 +643,20 @@ function bind(): void {
             return;
         }
         const w = el.dataset.scuW;
-        if (w === 'pair') {
+        if (w === 'weight' || w === 'te') {
             const idx = Number(el.dataset.scuSelIndex);
             if (!Number.isInteger(idx) || idx < 0 || idx >= selected.length) {
                 return;
             }
-            // 支持 "1, 1" / "1,1" / "0.8"：逗号分隔第一个是强度、第二个是文本；只填一个则两者相同
-            const parts = el.value.split(/[,，\s]+/).filter((s) => s !== '');
-            const first = parseFloat(parts[0] ?? '');
-            const second = parts.length > 1 ? parseFloat(parts[1]) : first;
-            if (!Number.isFinite(first)) {
+            const n = parseFloat(el.value);
+            if (!Number.isFinite(n)) {
                 return;
             }
-            selected[idx].weight = first;
-            selected[idx].text_encoder_weight = Number.isFinite(second) ? second : first;
+            if (w === 'weight') {
+                selected[idx].weight = n;
+            } else {
+                selected[idx].text_encoder_weight = n;
+            }
             persist();
         }
     });
