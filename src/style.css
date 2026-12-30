@@ -292,7 +292,7 @@
 }
 
 .scu-panel-body {
-    padding: 8px 12px;
+    padding: 8px 5px;
     overflow-y: auto;
     flex: 1 1 auto;
 }
@@ -1144,6 +1144,13 @@
 
 .scu-lora-switch input:checked + .scu-lora-switch-track .scu-lora-switch-knob {
     transform: translateX(10px);
+}
+
+/* 设置面板里的滑块开关：滑块 + 右侧文字 */
+.scu-setting-switch {
+    gap: 6px;
+    font-size: 12px;
+    color: var(--SmartThemeBodyColor, #ddd);
 }
 
 /* 禁用的 lora 行置灰 */

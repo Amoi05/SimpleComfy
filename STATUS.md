@@ -145,7 +145,7 @@ simplecomfy/
 
 - **图片与 md 按「user×char」分表（物理子目录）**：table 名 = `groupKey(user, char)`（djb2 哈希），同名 user×char 天然落同一目录。table/key 只允许 `[A-Za-z0-9_.-]`（不能带 `/`、中文、空格），所以用哈希而非可读名。可读的 user/char 仍存在 gallery.json 与 md 里。
 - **旧数据迁移走脚本（手动）**：`migrate_legacy.py`（放插件根目录，用户自己跑）。读 `kv/index/gallery.json` 的 user/char，把旧 `images/`+`meta/` 平铺图**复制**到 `blobs/<groupKey>/` 分组目录（旧文件不删，占双份空间作保底）；md 缺 user/char 时顺带补两行。哈希与插件 `groupKey` 完全一致（Python 复现了 JS 的 ToInt32）。插件**不再自动迁移**。
-- **存 png 备份开关**（`settings.saveOriginal`）：始终存 webp 供加载；开启时额外存原始 png（ComfyUI 原图，带完整元数据）作手动翻找用。删除时 webp/png 一起清。
+- **存 png 备份开关**（`settings.saveOriginal`，勾选框）：始终存 webp 供加载；开启时额外存原始 png（ComfyUI 原图，带完整元数据）作手动翻找用。删除时 webp/png 一起清。
 - `scanImages` 扫**所有非固定表**（跳过 thumbs/lorathumbs/index/main/images/meta），同一 stamp 同时有 png+webp 时优先 webp。定位某张图所属目录靠内存缓存 `stampTableCache`（registerImage 写入 + ensureStampIndex 从 gallery.json 重建；miss 时扫表兜底），**读图/删图签名不变**。重建索引改为扫描目录时顺带记录现存图，不再单独调用 `scanImages`。
 - **gallery 是唯一权威索引**：图库 / 日志 / 正文槽位都只读 gallery（不再扫盘）；gallery 只存现存图。已不存在的图（删除 / 磁盘缺失 / 读图失败自愈）由 `archiveStamp` 从 gallery 移到 `history`，日志统计 = gallery + history 并集。读图缺 webp 时先读 png 转 webp 补存，兜底也失败则归档；归档与重建索引都会清掉无 png/webp 对应的残留 md。ext 全程按 webp 处理。
 
@@ -235,9 +235,9 @@ simplecomfy/
 - **生成后自动折叠**（设置「更多」→ 外观·出图，勾选框 `settings.collapseAfterGen`，默认 false）：只在「从生图卡片长成图」这一次折成细线（`startSlotGeneration` 里判 `!scu-img-has`），已出过图的槽位重生成/双击重生成不折；读图失败退回空卡片也不折。不再区分 origin（`data-scu-mark-origin` 已移除）。
   - **坑：酒馆自带 `.mes_text img:not(.mes_img)` 设了 `max-height: var(--doc-height)`，特异性比 `.scu-img` 高**，会压掉我们的值。所以 `.scu-img` 的 max-height 必须带 `!important`（用 vh 时也"无效"其实是这条规则在覆盖，不是单位问题）。
 - **删除正文中提示词**（`chat-render.ts` 的 `deleteMarkFromChat`）：把 `ctx().chat[mesId].mes` 里的整段 `image###...###` 删掉（真正改聊天原文），`saveChat()` 后 emit `MESSAGE_EDITED` 让酒馆重绘（TT 的 `updateMessageBlock()` 实测会抛 `reading 'role'`，不能依赖）。定位是**逐段扫描**每个 `image###...###`，挑第一个内部 `includes(scuMarkPrompt)` 的整段删——绝不能用「提示词 + 通配」一个跨段正则去套，否则相邻两段提示词相近时会把中间夹着的其它标记一起吞掉（踩过：4 个标记被删成 2 个）。
-  - 未出图卡片（full/compact 右上角小 x、button 形态 GENERATE 后）：`data-scu-action="remove-prompt"`，弹窗「确认删除正文中提示词？（无可恢复备份）」【取消】【确认删除】，受设置 `confirmDeletePrompt`（「更多→提示词卡片」勾选框，默认 true）控制，取消勾选则不弹窗直接删。
+  - 未出图卡片（full/compact 右上角小 x、button 形态 GENERATE 后）：`data-scu-action="remove-prompt"`，弹窗「确认删除正文中提示词？（无可恢复备份）」【取消】【确认删除】，固定弹窗（原 `confirmDeletePrompt` 设置项已删除）。
   - 已出图图片：删除合并成一个 x 按钮，弹四选一，详见上文「删除合并为一个 x 按钮」。
-- **下载统一**：正文图标条、大图查看器、图库都用 `downloadImageWithMeta(FsItem)`（fullscreen-viewer 导出）。规则：目录下有 `<stamp>.png` → 下 png，否则下 webp；勾选 `downloadMetaMd` → 再附 `<stamp>.md`。
+- **下载统一**：正文图标条、大图查看器、图库都用 `downloadImageWithMeta(FsItem)`（fullscreen-viewer 导出）。规则：勾选 `downloadPng`（「更多→生成」的「优先下载 PNG」，默认 false）且目录下有 `<stamp>.png` → 下 png，否则下 webp；勾选 `downloadMetaMd` → 再附 `<stamp>.md`。
 
 ## 图库删除
 - 每格右上角删除按钮默认 `opacity:0`，hover 才显形；删除走 `capture` 阶段监听并 `stopPropagation`，否则会同时触发缩略图的「打开大图」。

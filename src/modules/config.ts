@@ -59,8 +59,8 @@ export interface ScuSettings {
     galleryActionBtn: GalleryActionBtn;
     /** 图库格子右上角是否显示收藏（星标）按钮，默认 true。 */
     showFavBtn: boolean;
-    /** 删除正文中提示词时是否弹确认框，默认 true。 */
-    confirmDeletePrompt: boolean;
+    /** 下载图片时是否优先下载 png 备份，默认 false（不勾选一律下 webp）。 */
+    downloadPng: boolean;
     /** 下载图片时是否连带下载提示词 md，默认 false（不勾选只下图片本体）。 */
     downloadMetaMd: boolean;
     /** 正文提示词卡片外观，默认 full（提示词全显示）。 */
@@ -99,7 +99,7 @@ function defaults(): ScuSettings {
         confirmDelete: true,
         galleryActionBtn: 'delete',
         showFavBtn: true,
-        confirmDeletePrompt: true,
+        downloadPng: false,
         downloadMetaMd: false,
         promptCardStyle: 'full',
         embedMaxHeight: 600,
@@ -130,7 +130,7 @@ export function getSettings(): ScuSettings {
                     ? raw.galleryActionBtn
                     : d.galleryActionBtn,
             showFavBtn: typeof raw.showFavBtn === 'boolean' ? raw.showFavBtn : d.showFavBtn,
-            confirmDeletePrompt: typeof raw.confirmDeletePrompt === 'boolean' ? raw.confirmDeletePrompt : d.confirmDeletePrompt,
+            downloadPng: typeof raw.downloadPng === 'boolean' ? raw.downloadPng : d.downloadPng,
             downloadMetaMd: typeof raw.downloadMetaMd === 'boolean' ? raw.downloadMetaMd : d.downloadMetaMd,
             promptCardStyle:
                 raw.promptCardStyle === 'compact' || raw.promptCardStyle === 'button' || raw.promptCardStyle === 'full'

@@ -110,17 +110,18 @@ function paneConn(settings: ScuSettings): string {
                 <div class="scu-hint">超时 = 0 时，仅手动或连接报错时结束。</div>
             </div>
             <div class="scu-row">
-                <label class="scu-label">png 备份</label>
-                <label class="scu-radio"><input type="radio" name="scu-savefmt" value="webp" data-scu-setting="saveOriginal" ${settings.saveOriginal ? '' : 'checked'}> 不存（只存 webp）</label>
-                <label class="scu-radio"><input type="radio" name="scu-savefmt" value="origin" data-scu-setting="saveOriginal" ${settings.saveOriginal ? 'checked' : ''}> 存 png 备份</label>
-                <div class="scu-hint">图片始终以 webp 加载。存 png =额外保留一份原始 png，防止提示词解析出错</div>
+                ${switchLabel('saveOriginal', '存 PNG 备份', settings.saveOriginal)}
+                <div class="scu-hint">图片始终以 webp 加载。存 png = 额外保留一份原始 png，防止提示词解析出错</div>
+            </div>
+            <div class="scu-row">
+                ${switchLabel('downloadPng', '优先下载 PNG', settings.downloadPng)}
+                <div class="scu-hint">勾选后无png备份也会转为下载 webp</div>
             </div>
         `)}
         ${sectionHtml('正文显示', `
             <div class="scu-row">
-                <label class="scu-label">生成后自动折叠正文图片</label>
-                <label class="scu-radio"><input class="scu-checkbox" type="checkbox" data-scu-setting="collapseAfterGen" ${settings.collapseAfterGen ? 'checked' : ''}></label>
-                <div class="scu-hint">（重新生成不折叠）</div>
+                ${switchLabel('collapseAfterGen', '生成后折叠显示', settings.collapseAfterGen)}
+                <div class="scu-hint">重新生成不会折叠</div>
             </div>
             <div class="scu-row">
                 <label class="scu-label">正文图片最大高度</label>
@@ -132,10 +133,18 @@ function paneConn(settings: ScuSettings): string {
             ${cardStyleRow('full', '全量', '显示提示词全文 + 生成 / 编辑按钮', settings.promptCardStyle)}
             ${cardStyleRow('compact', '卡片', '卡片居中，显示 3 行提示词，点卡片生成，点右下角笔改词', settings.promptCardStyle)}
             ${cardStyleRow('button', '按钮', '只显示一个 GENERATE 按钮，类智绘姬', settings.promptCardStyle)}
-            <div class="scu-row scu-row-cardsetting">
-                <label class="scu-radio"><input class="scu-checkbox" type="checkbox" data-scu-setting="confirmDeletePrompt" ${settings.confirmDeletePrompt ? 'checked' : ''}> 删除正文中提示词时弹窗提示</label>
-            </div>
         `)}
+    `;
+}
+
+/** 滑块开关（复用 Lora 的滑动框样式），文字在滑块右侧。 */
+function switchLabel(setting: string, text: string, checked: boolean): string {
+    return `
+        <label class="scu-lora-switch scu-setting-switch">
+            <input class="scu-checkbox" type="checkbox" data-scu-setting="${setting}" ${checked ? 'checked' : ''}>
+            <span class="scu-lora-switch-track"><span class="scu-lora-switch-knob"></span></span>
+            <span>${text}</span>
+        </label>
     `;
 }
 

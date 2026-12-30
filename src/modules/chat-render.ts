@@ -1037,17 +1037,14 @@ async function deleteMarkFromChat(slot: HTMLElement): Promise<boolean> {
 
 /**
  * 未出图卡片的小 x：删除正文标记（没图，只删 mes 里的提示词段）。
- * 受设置 confirmDeletePrompt 控制是否弹窗。
  */
 async function removePromptOnly(slot: HTMLElement): Promise<void> {
-    if (getSettings().confirmDeletePrompt) {
-        const ok = await confirmDialog('确认删除正文中提示词？（无可恢复备份）', '', true, '确认删除');
-        if (!ok) {
-            return;
-        }
+    const ok = await confirmDialog('确认删除正文中提示词？（无可恢复备份）', '', true, '确认删除');
+    if (!ok) {
+        return;
     }
-    const ok = await deleteMarkFromChat(slot);
-    if (ok) {
+    const deleted = await deleteMarkFromChat(slot);
+    if (deleted) {
         // 标记已从数据里删掉，DOM 里这个槽位也跟着消失
         slot.remove();
         markSlotPlaceholders();

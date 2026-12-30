@@ -32,7 +32,6 @@ function collectBaseSettings(): ScuSettings {
     const concInput = panel.querySelector('[data-scu-setting="concurrency"]') as HTMLInputElement | null;
     const timeoutInput = panel.querySelector('[data-scu-setting="timeoutSec"]') as HTMLInputElement | null;
     const sizeInput = panel.querySelector('[data-scu-setting="defaultSize"]') as HTMLInputElement | null;
-    const fmt = panel.querySelector('input[name="scu-savefmt"]:checked') as HTMLInputElement | null;
     if (baseInput) {
         settings.baseUrl = baseInput.value.trim();
     }
@@ -71,16 +70,17 @@ function collectBaseSettings(): ScuSettings {
             settings.embedMaxHeight = n;
         }
     }
-    if (fmt) {
-        settings.saveOriginal = fmt.value === 'origin';
+    const saveOrigChk = panel.querySelector('[data-scu-setting="saveOriginal"]') as HTMLInputElement | null;
+    if (saveOrigChk) {
+        settings.saveOriginal = saveOrigChk.checked;
     }
     const collapseChk = panel.querySelector('[data-scu-setting="collapseAfterGen"]') as HTMLInputElement | null;
     if (collapseChk) {
         settings.collapseAfterGen = collapseChk.checked;
     }
-    const confirmPromptChk = panel.querySelector('[data-scu-setting="confirmDeletePrompt"]') as HTMLInputElement | null;
-    if (confirmPromptChk) {
-        settings.confirmDeletePrompt = confirmPromptChk.checked;
+    const downloadPngChk = panel.querySelector('[data-scu-setting="downloadPng"]') as HTMLInputElement | null;
+    if (downloadPngChk) {
+        settings.downloadPng = downloadPngChk.checked;
     }
     const downloadMdChk = panel.querySelector('[data-scu-setting="downloadMetaMd"]') as HTMLInputElement | null;
     if (downloadMdChk) {
@@ -445,7 +445,7 @@ function bindEvents(panel: HTMLElement, onSwitchBg?: () => void): void {
             refresh();
             return;
         }
-        if (input.dataset.scuSetting === 'saveOriginal' && input.type === 'radio') {
+        if (input.dataset.scuSetting === 'saveOriginal') {
             saveSettings(collectBaseSettings());
             return;
         }
@@ -464,11 +464,7 @@ function bindEvents(panel: HTMLElement, onSwitchBg?: () => void): void {
             saveSettings(collectBaseSettings());
             return;
         }
-        if (input.dataset.scuSetting === 'confirmDeletePrompt') {
-            saveSettings(collectBaseSettings());
-            return;
-        }
-        if (input.dataset.scuSetting === 'downloadMetaMd') {
+        if (input.dataset.scuSetting === 'downloadPng' || input.dataset.scuSetting === 'downloadMetaMd') {
             saveSettings(collectBaseSettings());
             return;
         }

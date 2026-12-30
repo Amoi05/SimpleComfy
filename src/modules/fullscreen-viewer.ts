@@ -125,15 +125,16 @@ async function copyText(text: string): Promise<boolean> {
  * 统一下载：正文图标条、大图查看器、图库共用。
  *
  * 规则：
- *   - 目录下有 `<stamp>.png` → 下 png；否则下 webp。
+ *   - 勾选 `downloadPng` 且目录下有 `<stamp>.png` → 下 png；否则下 webp。
  *   - 勾选 `downloadMetaMd` → 再附 `<stamp>.md`。
  *   - 只有直链（url）没有 load：按 ext 直接下该地址。
  */
 export async function downloadImageWithMeta(item: FsItem, fallbackUrl?: string): Promise<void> {
     const ext = (item.ext ?? '').toLowerCase();
-    const withMd = getSettings().downloadMetaMd;
+    const settings = getSettings();
+    const withMd = settings.downloadMetaMd;
     if (item.load) {
-        const useExt = (await stampHasPng(item.stamp)) ? 'png' : ext || 'webp';
+        const useExt = settings.downloadPng && (await stampHasPng(item.stamp)) ? 'png' : ext || 'webp';
         const blob = await loadImageBlob(item.stamp, useExt);
         saveBlobAs(blob, `${item.stamp}.${useExt}`);
         if (withMd) {

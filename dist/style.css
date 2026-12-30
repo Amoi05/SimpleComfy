@@ -292,7 +292,7 @@
 }
 
 .scu-panel-body {
-    padding: 8px 12px;
+    padding: 8px 5px;
     overflow-y: auto;
     flex: 1 1 auto;
 }
@@ -1146,6 +1146,13 @@
     transform: translateX(10px);
 }
 
+/* 设置面板里的滑块开关：滑块 + 右侧文字 */
+.scu-setting-switch {
+    gap: 6px;
+    font-size: 12px;
+    color: var(--SmartThemeBodyColor, #ddd);
+}
+
 /* 禁用的 lora 行置灰 */
 .scu-lora-selected-item.scu-lora-off .scu-lora-selected-name {
     opacity: 0.45;
@@ -1307,10 +1314,25 @@
 
 .scu-lora-selected-item {
     display: flex;
-    align-items: center;
-    gap: 6px;
+    flex-direction: column;
+    gap: 2px;
     padding: 5px 8px;
     border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.scu-lora-selected-main {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.scu-lora-selected-trigger {
+    margin-left: 66px;
+    font-size: 10px;
+    color: var(--SmartThemeEmColor, #999);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .scu-lora-selected-name {
@@ -2155,6 +2177,33 @@
     color: var(--SmartThemeBodyColor, #ddd);
 }
 
+/* 存储占用统计弹窗：分类行 + 合计行 */
+.scu-storage-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 3px 0;
+    font-size: 12px;
+    color: var(--SmartThemeBodyColor, #ddd);
+}
+
+.scu-storage-row > span:last-child {
+    flex: 0 0 auto;
+    color: var(--SmartThemeEmColor, #aaa);
+    white-space: nowrap;
+}
+
+.scu-storage-total {
+    margin-top: 4px;
+    padding-top: 6px;
+    border-top: 1px solid var(--SmartThemeEmColor, #444);
+    font-weight: 600;
+}
+
+.scu-storage-total > span:last-child {
+    color: var(--SmartThemeQuoteColor, #c9a);
+}
+
 .scu-row-end {
     justify-content: flex-end;
 }
@@ -2910,86 +2959,32 @@
 
 /* 有参数栏时给图片让出空间 */
 .scu-thumb-fs-has-params .scu-thumb-fs-img {
-    max-height: 58vh;
+    max-height: 56vh;
 }
 
-/* 「在 civitai 查看」按钮：图片下方居中 */
-.scu-thumb-fs-civitai {
-    flex: 0 0 auto;
-    padding: 5px 10px;
-    border-radius: 20px;
-    border: none;
-    background: rgba(0, 0, 0, 0.28);
-    color: rgba(255, 255, 255, 0.92);
-    font-size: 11px;
-    cursor: pointer;
-    backdrop-filter: blur(4px);
-    transition: background 0.15s, border-color 0.15s;
-}
-
-.scu-thumb-fs-civitai:hover {
-    background: rgba(255, 255, 255, 0.22);
-}
-
-/* 封面图参数栏：一排小标签 + positive/negative 文本块，可滚动 */
-.scu-thumb-fs-params {
+/* 详情面板：风格对齐图库大图（scu-fs-meta 结构），可滚动 */
+.scu-thumb-fs-panel {
     flex: 0 1 auto;
-    width: min(92vw, 720px);
-    max-height: 36vh;
+    width: min(94vw, 900px);
+    max-height: 40vh;
     overflow-y: auto;
-    padding: 10px 12px;
+    padding: 12px 16px;
     box-sizing: border-box;
     border-radius: 8px;
-    background: rgba(0, 0, 0, 0.42);
+    background: rgba(0, 0, 0, 0.55);
     color: rgba(255, 255, 255, 0.9);
     font-size: 12px;
-    line-height: 1.5;
+    line-height: 1.55;
     cursor: default;
     text-align: left;
     user-select: text;
 }
 
-.scu-thumb-fs-tags {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    margin-bottom: 8px;
-}
-
-.scu-thumb-fs-tag {
-    display: inline-flex;
-    align-items: center;
-    border-radius: 4px;
+.scu-thumb-fs-name {
+    min-width: 0;
     overflow: hidden;
-    font-size: 11px;
-}
-
-.scu-thumb-fs-tag-k {
-    padding: 1px 5px;
-    background: rgba(255, 255, 255, 0.16);
-    color: rgba(255, 255, 255, 0.75);
-}
-
-.scu-thumb-fs-tag-v {
-    padding: 1px 6px;
-    background: rgba(255, 255, 255, 0.08);
-    color: rgba(255, 255, 255, 0.95);
-}
-
-.scu-thumb-fs-text + .scu-thumb-fs-text {
-    margin-top: 8px;
-}
-
-.scu-thumb-fs-text-label {
-    font-weight: 600;
-    color: rgba(255, 255, 255, 0.72);
-    margin-bottom: 2px;
-}
-
-.scu-thumb-fs-text-body {
-    white-space: pre-wrap;
-    word-break: break-word;
-    color: rgba(255, 255, 255, 0.92);
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .scu-fs {
