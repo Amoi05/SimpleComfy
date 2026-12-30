@@ -1,9 +1,6 @@
 name: Sync dist to main
 
 on:
-  push:
-    branches:
-      - dev
   workflow_dispatch:
 
 permissions:

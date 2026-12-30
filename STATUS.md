@@ -3,7 +3,8 @@
 > 已完成功能 + 已落地约定 + 技术结论。功能更新时追加。
 
 ## 版本
-- 当前 `0.1.0`（manifest.version / config.ts PLUGIN_VERSION / 面板底部同步）
+- 唯一来源 `manifest.json` 的 `version`，webpack 构建时注入 `__SCU_VERSION__`（`PLUGIN_VERSION` 由它赋值，面板底部显示），改版本只改 manifest。
+- 发布分支：dev 提交自动构建发到 alpha，版本自动带 `-alpha.<dev短sha>` 后缀；main 在 Actions 页面手动触发 `workflow_dispatch` 发布，用 manifest 原值。
 
 ## 已完成
 
