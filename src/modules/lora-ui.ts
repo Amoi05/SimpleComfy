@@ -19,7 +19,7 @@ import { fetchLoraList, toCivitaiRed, type LoraInfo } from './comfy-api';
 import { openLoraThumbViewer, type LoraImageParams } from './lora-thumb-viewer';
 import { getActiveWorkflow, getSettings, getWorkflows, persistWorkflows } from './config';
 import { readLoraStack, writeLoraStack, type LoraStrEntry } from './workflow-params';
-import { cacheLoraThumbFromUrl, listLoraThumbKeys, loadLoraList, loadLoraThumbInfo, pruneLoraThumbs, saveLoraCache } from './store';
+import { cacheLoraImageFromUrl, cacheLoraThumbFromUrl, listLoraThumbKeys, loadLoraImage, loadLoraList, loadLoraThumbInfo, loraImageKey, pruneLoraImages, pruneLoraThumbs, saveLoraCache } from './store';
 
 /** 面板内缓存的 lora 列表（打开时从 kv 载入，刷新后覆盖并写回 kv）。 */
 let loraCache: LoraInfo[] = [];
@@ -244,21 +244,25 @@ function selectedItemHtml(entry: LoraStrEntry, idx: number): string {
     const teInput = hideTeWeight
         ? ''
         : `<input class="scu-input scu-lora-num" type="number" step="0.05" data-scu-w="te" data-scu-sel-index="${idx}" value="${escapeHtml(String(entry.text_encoder_weight))}" title="文本强度（Ctrl+滚轮可调）">`;
+    const trigger = (info?.trainedWords ?? []).slice(0, 3).join(', ');
     return `
         <div class="scu-lora-selected-item${missing ? ' scu-lora-missing' : ''}${off ? ' scu-lora-off' : ''}" data-scu-sel-index="${idx}" draggable="true">
-            ${thumb}
-            <label class="scu-lora-switch" title="启用 / 关闭（关闭后保留但不在 lora_str 中，temp_lora_str 里标记 hidden）">
-                <input type="checkbox" data-scu-toggle="hidden" data-scu-sel-index="${idx}" ${off ? '' : 'checked'}>
-                <span class="scu-lora-switch-track"><span class="scu-lora-switch-knob"></span></span>
-            </label>
-            <div class="scu-lora-selected-name" title="${escapeHtml(entry.lora)}">
-                ${escapeHtml(shortName(entry.lora))}${missing ? ' <span class="scu-lora-missing-tag">不存在</span>' : ''}
+            <div class="scu-lora-selected-main">
+                ${thumb}
+                <label class="scu-lora-switch" title="启用 / 关闭（关闭后保留但不在 lora_str 中，temp_lora_str 里标记 hidden）">
+                    <input type="checkbox" data-scu-toggle="hidden" data-scu-sel-index="${idx}" ${off ? '' : 'checked'}>
+                    <span class="scu-lora-switch-track"><span class="scu-lora-switch-knob"></span></span>
+                </label>
+                <div class="scu-lora-selected-name" title="${escapeHtml(entry.lora)}">
+                    ${escapeHtml(shortName(entry.lora))}${missing ? ' <span class="scu-lora-missing-tag">不存在</span>' : ''}
+                </div>
+                ${weightInput}
+                ${teInput}
+                <button class="scu-btn scu-btn-icon scu-btn-danger scu-lora-remove" data-scu-action="remove-lora" data-scu-sel-index="${idx}" title="移除">
+                    <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+                </button>
             </div>
-            ${weightInput}
-            ${teInput}
-            <button class="scu-btn scu-btn-icon scu-btn-danger scu-lora-remove" data-scu-action="remove-lora" data-scu-sel-index="${idx}" title="移除">
-                <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
-            </button>
+            ${trigger ? `<div class="scu-lora-selected-trigger" title="${escapeHtml(trigger)}">${escapeHtml(trigger)}</div>` : ''}
         </div>
     `;
 }
@@ -529,6 +533,15 @@ async function doFetchLora(): Promise<void> {
                 thumbKeys = keys;
             })
             .catch((err) => console.warn('[scu] 清理 lora 缩略图失败:', err));
+        // 大图缓存同样按新列表核对：只保留当前展示图对应的 key，过期/已删除 lora 的清掉
+        const keepImgs = new Set<string>();
+        for (const info of list) {
+            const disp = displayImageOf(info);
+            if (disp && /^https?:\/\//i.test(disp.url)) {
+                keepImgs.add(loraImageKey(info.file, disp.url));
+            }
+        }
+        void pruneLoraImages(keepImgs).catch((err) => console.warn('[scu] 清理 lora 大图缓存失败:', err));
         void saveLoraCache(list).catch((err) => console.warn('[scu] 写 lora 缓存失败:', err));
         render();
     } catch (err) {
@@ -564,6 +577,27 @@ function addCandidate(file: string): void {
 }
 
 
+/** 打开 lora 大图：优先用本地缓存，没缓存先显示远程原图并在后台存一份。 */
+async function openLoraImage(
+    lora: string,
+    url: string,
+    civitaiUrl?: string,
+    params?: LoraImageParams,
+): Promise<void> {
+    const name = shortName(lora);
+    if (/^https?:\/\//i.test(url)) {
+        const cached = await loadLoraImage(lora, url);
+        if (cached) {
+            openLoraThumbViewer(URL.createObjectURL(cached), civitaiUrl, params, name);
+            return;
+        }
+        openLoraThumbViewer(url, civitaiUrl, params, name);
+        void cacheLoraImageFromUrl(lora, url);
+        return;
+    }
+    openLoraThumbViewer(url, civitaiUrl, params, name);
+}
+
 /** 绑定事件。 */
 function bind(): void {
     if (!rootEl) {
@@ -575,12 +609,13 @@ function bind(): void {
         // 缩略图：先拦下，别让点击冒泡成「加入已选」
         const thumb = (e.target as HTMLElement).closest<HTMLElement>('[data-scu-role="thumb"]');
         if (thumb) {
-            const info = findInfo(thumb.dataset.scuLora ?? '');
+            const lora = thumb.dataset.scuLora ?? '';
+            const info = findInfo(lora);
             const disp = displayImageOf(info);
             // 优先用当前展示图的地址（与参数对应）；拿不到再退回缩略图来源/缩略图本身
             const url = disp?.url || thumb.dataset.scuThumbOk || thumbFallback.get(thumb) || '';
             if (url) {
-                openLoraThumbViewer(url, thumb.dataset.scuCivitai || undefined, disp?.params);
+                void openLoraImage(lora, url, thumb.dataset.scuCivitai || undefined, disp?.params);
             }
             return;
         }

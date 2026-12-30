@@ -24,6 +24,7 @@ import {
     loadThumbBlob,
     makeThumbnail,
     measurePngBackups,
+    measureStorageUsage,
     parseMdPrompt,
     removeImageRecord,
     saveThumbBlob,
@@ -550,6 +551,71 @@ function openPngCleanDialog(onDone: () => void): void {
             }
         })();
     });
+}
+
+/** 存储占用统计弹窗：点开后才开始逐个读文件统计大小，按分类显示结果。 */
+function openStorageUsageDialog(): void {
+    const mask = document.createElement('div');
+    mask.className = 'scu-dialog-mask';
+    mask.innerHTML = `
+        <div class="scu-dialog scu-dialog-sm">
+            <div class="scu-dialog-title">存储占用统计</div>
+            <div class="scu-dialog-text" data-scu-role="storage-stats">统计中…</div>
+            <div class="scu-hint">需逐个读取文件大小，图片较多时可能要等十几秒到几十秒。</div>
+            <div class="scu-row scu-row-end">
+                <button class="scu-btn" data-scu-action="storage-close">关闭</button>
+            </div>
+        </div>
+    `;
+    document.body.appendChild(mask);
+    const statsEl = mask.querySelector('[data-scu-role="storage-stats"]') as HTMLElement;
+
+    const finish = (): void => mask.remove();
+    mask.addEventListener('click', (ev) => {
+        const btn = (ev.target as HTMLElement).closest<HTMLElement>('[data-scu-action]');
+        if (btn?.dataset.scuAction === 'storage-close') {
+            finish();
+            return;
+        }
+        if (ev.target === mask) {
+            finish();
+        }
+    });
+
+    void (async () => {
+        try {
+            const usage = await measureStorageUsage((done, total) => {
+                if (!mask.isConnected) {
+                    return;
+                }
+                statsEl.textContent = `统计中… ${done} / ${total}`;
+            });
+            if (!mask.isConnected) {
+                return;
+            }
+            const row = (label: string, item: { count: number; bytes: number }): string =>
+                `<div class="scu-storage-row"><span>${label}</span><span>${item.count} 个 · ${formatBytes(item.bytes)}</span></div>`;
+            const rows = [
+                row('生成图（webp）', usage.webp),
+                row('png 备份', usage.png),
+                row('参数文件（md）', usage.md),
+                row('图库缩略图', usage.thumbs),
+                row('lora 缩略图', usage.loraThumbs),
+                row('lora 大图缓存', usage.loraImgs),
+            ];
+            if (usage.other.count) {
+                rows.push(row('其它', usage.other));
+            }
+            statsEl.innerHTML =
+                rows.join('') +
+                `<div class="scu-storage-row scu-storage-total"><span>合计</span><span>${usage.total.count} 个 · ${formatBytes(usage.total.bytes)}</span></div>`;
+        } catch (err) {
+            console.error('[scu] 统计存储占用失败:', err);
+            if (mask.isConnected) {
+                statsEl.textContent = `统计失败：${err}`;
+            }
+        }
+    })();
 }
 
 /** 建一个重建索引进度窗口（两排进度条：重建索引 / 缩略图清洗 + 阶段文案 + 结论 + 确认按钮），返回遮罩元素。 */
@@ -1153,6 +1219,11 @@ function bindGalleryActions(
             openPngCleanDialog(refreshAll);
             return;
         }
+        if (action === 'storage-usage') {
+            ev.stopPropagation();
+            openStorageUsageDialog();
+            return;
+        }
         if (action === 'gallery-open-dir') {
             ev.stopPropagation();
             void openImageDir();
@@ -1378,6 +1449,10 @@ const REBUILD_ICON =
 const CLEAN_PNG_ICON =
     '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M9 11l6 6"/><path d="M15 11l-6 6"/></svg>';
 
+/** 存储占用统计图标（数据库圆柱，示意本地存储）。 */
+const STORAGE_ICON =
+    '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg>';
+
 /** 放大镜图标（搜索按钮，font-awesome）。 */
 const SEARCH_ICON = '<i class="fa-solid fa-magnifying-glass"></i>';
 
@@ -1514,6 +1589,7 @@ export function galleryToolbarHtml(): string {
                 <div class="scu-gallery-more-row">
                     <button class="scu-btn scu-gallery-rebuild" data-scu-action="rebuild-index" title="把目录里未入索引的图补登记">${REBUILD_ICON}<span>重建索引</span></button>
                     <button class="scu-btn scu-gallery-cleanpng" data-scu-action="clean-png" title="清理原始 png 备份存档">${CLEAN_PNG_ICON}<span>清理PNG备份</span></button>
+                    <button class="scu-btn scu-gallery-storage" data-scu-action="storage-usage" title="统计扩展本地存储占用">${STORAGE_ICON}<span>存储占用统计</span></button>
                 </div>
             </div>
             <div class="scu-gallery-more scu-gallery-search"${filterOpen ? '' : ' style="display:none"'}>

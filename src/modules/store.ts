@@ -5,6 +5,7 @@
  *   data_root/_tauritavern/extension-store/simplecomfy/blobs/images/<时间戳>.<ext>   图片本体
  *   data_root/_tauritavern/extension-store/simplecomfy/blobs/meta/<时间戳>.md        参数（md）
  *   data_root/_tauritavern/extension-store/simplecomfy/blobs/lorathumbs/<lora>.webp  lora 预览缩略图
+ *   data_root/_tauritavern/extension-store/simplecomfy/blobs/loraimgs/<lora>_<url末段>  lora 大图缓存
  *   data_root/_tauritavern/extension-store/simplecomfy/kv/index/gallery.json         分组映射
  *
  * 分组映射以「正文提示词的哈希」为键，一个正文标记 = 一个分组：
@@ -84,6 +85,7 @@ interface ExtensionStore {
 const NAMESPACE = 'simplecomfy';
 const T_THUMBS = 'thumbs';
 const T_LORA_THUMBS = 'lorathumbs';
+const T_LORA_IMGS = 'loraimgs';
 const T_INDEX = 'index';
 const INDEX_KEY = 'gallery';
 /** 图库关键词搜索索引（整表 kv，与 gallery 同表并列）：Record<stamp, SearchIndexEntry>。 */
@@ -520,6 +522,81 @@ export async function cacheLoraThumbFromUrl(lora: string, url: string): Promise<
     } catch (err) {
         console.warn('[scu] 缓存 lora 缩略图失败:', lora, err);
         return null;
+    }
+}
+
+/* ---------- lora 大图缓存（按 lora + 原图 URL 末段缓存，刷新 lora 列表时清掉过期的） ---------- */
+
+/** lora 大图缓存 key：lora 名（洗白 + 短哈希）+ civitai URL 末段（如 xxxx.jpg）。 */
+export function loraImageKey(lora: string, url: string): string {
+    const path = String(url ?? '').split(/[?#]/)[0].replace(/\/+$/, '');
+    let seg = path.split('/').pop() ?? '';
+    try {
+        seg = decodeURIComponent(seg);
+    } catch {
+        // 非法编码保留原样
+    }
+    const safe = seg.replace(/[^A-Za-z0-9_.-]+/g, '_').replace(/^[.]+/, '_').slice(-80) || 'img';
+    return `${loraKey(lora)}_${safe}`;
+}
+
+/** 读 lora 大图缓存；没有返回 null。 */
+export async function loadLoraImage(lora: string, url: string): Promise<Blob | null> {
+    const key = loraImageKey(lora, url);
+    try {
+        const store = await getStore();
+        return await store.getBlob({ namespace: NAMESPACE, table: T_LORA_IMGS, key });
+    } catch {
+        return null;
+    }
+}
+
+/** 存一张 lora 大图缓存。 */
+export async function saveLoraImage(lora: string, url: string, data: Blob): Promise<void> {
+    const key = loraImageKey(lora, url);
+    const store = await getStore();
+    await store.setBlob({ namespace: NAMESPACE, table: T_LORA_IMGS, key, data });
+}
+
+/** 从 http(s) 地址拉取 lora 大图并存缓存；失败只记日志返回 null。 */
+export async function cacheLoraImageFromUrl(lora: string, url: string): Promise<Blob | null> {
+    if (!/^https?:\/\//i.test(url)) {
+        return null;
+    }
+    try {
+        const blob = await fetchBlobWithTimeout(url, 20000);
+        if (!blob.size) {
+            return null;
+        }
+        await saveLoraImage(lora, url, blob);
+        return blob;
+    } catch (err) {
+        console.warn('[scu] 缓存 lora 大图失败:', lora, err);
+        return null;
+    }
+}
+
+/** 按当前 lora 列表清理大图缓存：保留 keep 里的 key，删掉其余。 */
+export async function pruneLoraImages(keep: Set<string>): Promise<void> {
+    let failed = 0;
+    try {
+        const store = await getStore();
+        const keys = await store.listBlobKeys({ namespace: NAMESPACE, table: T_LORA_IMGS });
+        for (const key of keys) {
+            if (keep.has(key)) {
+                continue;
+            }
+            try {
+                await store.deleteBlob({ namespace: NAMESPACE, table: T_LORA_IMGS, key });
+            } catch {
+                failed++;
+            }
+        }
+    } catch (err) {
+        console.warn('[scu] 清理 lora 大图缓存失败:', err);
+    }
+    if (failed > 0) {
+        console.warn(`[scu] 清理 lora 大图缓存：${failed} 个 key 删除失败（可能本就不存在）`);
     }
 }
 
@@ -1013,6 +1090,103 @@ export async function scanPngBackups(): Promise<PngBackup[]> {
         }
     }
     return out;
+}
+
+/** 扩展本地存储占用分类统计。 */
+export interface StorageUsage {
+    webp: { count: number; bytes: number };
+    png: { count: number; bytes: number };
+    md: { count: number; bytes: number };
+    thumbs: { count: number; bytes: number };
+    loraThumbs: { count: number; bytes: number };
+    loraImgs: { count: number; bytes: number };
+    other: { count: number; bytes: number };
+    total: { count: number; bytes: number };
+}
+
+/**
+ * 统计扩展本地存储占用（按分类汇总字节数）。
+ * store 没有 stat 接口，只能逐个 getBlob 取 blob.size；用有限并发跑，避免串行太慢。
+ */
+export async function measureStorageUsage(
+    onProgress?: (done: number, total: number) => void,
+): Promise<StorageUsage> {
+    const store = await getStore();
+    const usage: StorageUsage = {
+        webp: { count: 0, bytes: 0 },
+        png: { count: 0, bytes: 0 },
+        md: { count: 0, bytes: 0 },
+        thumbs: { count: 0, bytes: 0 },
+        loraThumbs: { count: 0, bytes: 0 },
+        loraImgs: { count: 0, bytes: 0 },
+        other: { count: 0, bytes: 0 },
+        total: { count: 0, bytes: 0 },
+    };
+    type Bucket = Exclude<keyof StorageUsage, 'total'>;
+    const jobs: Array<{ table: string; key: string; bucket: Bucket }> = [];
+    let tables: string[];
+    try {
+        tables = await store.listTables({ namespace: NAMESPACE });
+    } catch (err) {
+        console.warn('[scu] 列出存储表失败:', err);
+        return usage;
+    }
+    for (const table of tables) {
+        if (table === T_INDEX) {
+            continue;
+        }
+        let keys: string[];
+        try {
+            keys = await store.listBlobKeys({ namespace: NAMESPACE, table });
+        } catch (err) {
+            console.warn('[scu] 列出表内容失败:', table, err);
+            continue;
+        }
+        for (const key of keys) {
+            let bucket: Bucket;
+            if (table === T_THUMBS) {
+                bucket = 'thumbs';
+            } else if (table === T_LORA_THUMBS) {
+                bucket = 'loraThumbs';
+            } else if (table === T_LORA_IMGS) {
+                bucket = 'loraImgs';
+            } else if (/\.webp$/i.test(key)) {
+                bucket = 'webp';
+            } else if (/\.png$/i.test(key)) {
+                bucket = 'png';
+            } else if (/\.md$/i.test(key)) {
+                bucket = 'md';
+            } else {
+                bucket = 'other';
+            }
+            jobs.push({ table, key, bucket });
+        }
+    }
+
+    const total = jobs.length;
+    let done = 0;
+    let next = 0;
+    const worker = async (): Promise<void> => {
+        while (next < total) {
+            const job = jobs[next++];
+            try {
+                const blob = await store.getBlob({ namespace: NAMESPACE, table: job.table, key: job.key });
+                const bucket = usage[job.bucket];
+                bucket.count++;
+                bucket.bytes += blob.size;
+                usage.total.count++;
+                usage.total.bytes += blob.size;
+            } catch (err) {
+                console.warn('[scu] 读取文件大小失败:', job.table, job.key, err);
+            }
+            done++;
+            if (done % 20 === 0 || done === total) {
+                onProgress?.(done, total);
+            }
+        }
+    };
+    await Promise.all(Array.from({ length: Math.min(8, total) }, () => worker()));
+    return usage;
 }
 
 /**

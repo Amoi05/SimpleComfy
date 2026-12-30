@@ -31,6 +31,14 @@ export interface LoraImageParams {
 /** 当前打开着的浮层（同时只允许一个）。 */
 let overlay: HTMLElement | null = null;
 
+/** 浮层用到的 blob objectURL，关闭时释放。 */
+let ownedUrl: string | null = null;
+
+const ICON_COPY =
+    '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>';
+const ICON_JUMP =
+    '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6"/><path d="M20 4 11 13"/><path d="M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4"/></svg>';
+
 function escHtml(s: string): string {
     return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
 }
@@ -39,46 +47,80 @@ function hasParams(p?: LoraImageParams): boolean {
     return !!p && Object.values(p).some((v) => v !== undefined && v !== null && v !== '');
 }
 
-/** 参数栏 HTML：一排小标签（seed/steps/cfg/sampler/model/尺寸）+ positive/negative 文本块。 */
-function paramsHtml(p: LoraImageParams): string {
-    const tags: string[] = [];
-    const add = (label: string, val: unknown): void => {
+/**
+ * 详情面板 HTML（风格对齐图库大图，单栏）：
+ * 第一行 lora 名 + 在 civitai.red 查看；下面依次是参数标签、negative、positive。
+ */
+function metaHtml(loraName: string, civitaiUrl: string | undefined, p?: LoraImageParams): string {
+    const headParts: string[] = [];
+    if (loraName) {
+        headParts.push(`<span class="scu-fs-meta-label-bold scu-thumb-fs-name" title="${escHtml(loraName)}">${escHtml(loraName)}</span>`);
+    }
+    if (civitaiUrl) {
+        headParts.push(
+            `<button class="scu-fs-jump-text" data-scu-action="open-civitai" title="在 civitai.red 查看">` +
+                `<span>在 civitai.red 查看</span>${ICON_JUMP}</button>`,
+        );
+    }
+    let html =
+        `<div class="scu-fs-meta-row scu-fs-meta-head"><span class="scu-fs-meta-headtags">${headParts.join('')}</span></div>`;
+    if (!hasParams(p)) {
+        return html;
+    }
+
+    const paramTags: string[] = [];
+    const addParam = (label: string, val: unknown): void => {
         if (val === undefined || val === null || val === '') {
             return;
         }
-        tags.push(
-            `<span class="scu-thumb-fs-tag"><span class="scu-thumb-fs-tag-k">${escHtml(label)}</span>` +
-                `<span class="scu-thumb-fs-tag-v">${escHtml(String(val))}</span></span>`,
+        const text = String(val);
+        paramTags.push(
+            `<button class="scu-fs-tag" data-scu-copy="${escHtml(text)}" title="点击复制">` +
+                `<span class="scu-fs-tag-key">${escHtml(label)}</span>` +
+                `<span class="scu-fs-tag-val">${escHtml(text)}</span></button>`,
         );
     };
-    add('seed', p.seed);
-    add('steps', p.steps);
-    add('cfg', p.cfg);
-    add('sampler', p.sampler);
-    add('model', p.model);
-    if (p.width && p.height) {
-        add('尺寸', `${p.width}×${p.height}`);
+    addParam('seed', p?.seed);
+    addParam('steps', p?.steps);
+    addParam('cfg', p?.cfg);
+    addParam('sampler', p?.sampler);
+    addParam('model', p?.model);
+    if (p?.width && p?.height) {
+        addParam('尺寸', `${p.width}×${p.height}`);
     }
-    const blocks: string[] = [];
-    if (p.positive) {
-        blocks.push(
-            `<div class="scu-thumb-fs-text"><div class="scu-thumb-fs-text-label">positive</div>` +
-                `<div class="scu-thumb-fs-text-body">${escHtml(p.positive)}</div></div>`,
-        );
+
+    const textBlock = (label: string, value: string): string =>
+        `<div class="scu-fs-meta-block">` +
+            `<div class="scu-fs-meta-block-head">` +
+                `<span class="scu-fs-meta-label-bold">${label}</span>` +
+                `<button class="scu-fs-copy-icon" data-scu-copy="${escHtml(value)}" title="复制">${ICON_COPY}</button>` +
+            `</div>` +
+            `<div class="scu-fs-meta-block-body">${escHtml(value)}</div>` +
+        `</div>`;
+
+    const parts: string[] = [];
+    if (paramTags.length) {
+        parts.push(`<div class="scu-fs-meta-row">${paramTags.join('')}</div>`);
     }
-    if (p.negative) {
-        blocks.push(
-            `<div class="scu-thumb-fs-text"><div class="scu-thumb-fs-text-label">negative</div>` +
-                `<div class="scu-thumb-fs-text-body">${escHtml(p.negative)}</div></div>`,
-        );
+    if (p?.negative) {
+        parts.push(textBlock('negative', p.negative));
     }
-    return `<div class="scu-thumb-fs-params"><div class="scu-thumb-fs-tags">${tags.join('')}</div>${blocks.join('')}</div>`;
+    if (p?.positive) {
+        parts.push(textBlock('positive', p.positive));
+    }
+    html += `<div class="scu-fs-meta-sep"></div>`;
+    html += parts.join('');
+    return html;
 }
 
 /** 关闭浮层。没有打开时什么也不做。 */
 export function closeLoraThumbViewer(): void {
     overlay?.remove();
     overlay = null;
+    if (ownedUrl) {
+        URL.revokeObjectURL(ownedUrl);
+        ownedUrl = null;
+    }
 }
 
 /** 复制文本到剪贴板；失败返回 false。 */
@@ -132,8 +174,13 @@ async function openCivitai(url: string): Promise<void> {
     }
 }
 
-/** 打开浮层显示指定图片地址，重复调用会先关掉上一个。civitaiUrl 有值时显示跳转按钮；params 有值时底部显示生成参数。 */
-export function openLoraThumbViewer(url: string, civitaiUrl?: string, params?: LoraImageParams): void {
+/** 打开浮层显示指定图片地址，重复调用会先关掉上一个。civitaiUrl 有值时显示跳转按钮；params 有值时显示生成参数；loraName 显示在首行。 */
+export function openLoraThumbViewer(
+    url: string,
+    civitaiUrl?: string,
+    params?: LoraImageParams,
+    loraName?: string,
+): void {
     closeLoraThumbViewer();
     if (!url) {
         return;
@@ -144,11 +191,13 @@ export function openLoraThumbViewer(url: string, civitaiUrl?: string, params?: L
     root.className = 'scu-thumb-fs' + (showParams ? ' scu-thumb-fs-has-params' : '');
     root.innerHTML = `
         <img class="scu-thumb-fs-img" alt="">
-        ${showParams ? paramsHtml(params as LoraImageParams) : ''}
-        ${civitaiUrl ? '<button class="scu-thumb-fs-civitai" data-scu-action="open-civitai">在 civitai 查看</button>' : ''}
+        <div class="scu-thumb-fs-panel scu-fs-meta">${metaHtml(loraName ?? '', civitaiUrl, params)}</div>
     `;
     const img = root.querySelector('.scu-thumb-fs-img') as HTMLImageElement;
     img.src = url;
+    if (/^blob:/i.test(url)) {
+        ownedUrl = url;
+    }
 
     root.addEventListener('click', (ev) => {
         ev.stopPropagation();
@@ -158,8 +207,19 @@ export function openLoraThumbViewer(url: string, civitaiUrl?: string, params?: L
             void openCivitai(civitaiUrl as string);
             return;
         }
-        // 点参数区：不关闭（方便查看）
-        if (target.closest('.scu-thumb-fs-params')) {
+        // 点复制按钮/标签：复制内容，不关闭
+        const copyBtn = target.closest<HTMLElement>('[data-scu-copy]');
+        if (copyBtn) {
+            const val = copyBtn.dataset.scuCopy ?? '';
+            void copyText(val).then((ok) => {
+                if (ok) {
+                    window.toastr?.success?.('已复制到剪贴板');
+                }
+            });
+            return;
+        }
+        // 点详情面板：不关闭（方便查看）
+        if (target.closest('.scu-thumb-fs-panel')) {
             return;
         }
         // 其余任意位置（图片、四周空白）都关闭

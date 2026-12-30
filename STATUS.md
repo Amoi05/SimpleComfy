@@ -21,7 +21,7 @@
 - 占据酒馆原生背景菜单，点击「背景」按钮切回原菜单。
 - **工作流参数按钮**：点击弹 `workflow-panel.ts` 浮动面板。
 - **调整 Lora 堆是内嵌折叠项**：展开时才 mount；已选区在上、候选区在下。
-  - 已选行：缩略图 | 启用开关 | 名称 | 强度数字框 | 文本强度数字框 | 移除 x（实心引号色小按钮）；关闭时整行置灰。
+  - 已选行：缩略图 | 启用开关 | 名称 | 强度数字框 | 文本强度数字框 | 移除 x（实心引号色小按钮）；关闭时整行置灰；名称下方另起一行显示触发词（最多 3 个）。
   - 已选标题行右侧「隐藏文本强度」勾选（存 localStorage，默认不隐藏）：隐藏只是不渲染文本强度框，`text_encoder_weight` 原值照常保留并写回工作流。
   - 每改一下（开关/强度/增删）立即写回工作流，无保存按钮。
 - **Lora 数据结构语义**（weilin）：`temp_lora_str` = 完整列表（每条带 `hidden`）；`lora_str` = 仅启用的条目。`readLoraStack` 优先读 `temp_lora_str`，`writeLoraStack` 写 temp 完整、lora_str 筛选后。
@@ -125,6 +125,7 @@
     - **性能**：批量写 gallery / history（一次读改写整表，不再逐张写放大）+ 读 md、补缩略图并发；扫描目录时顺带记录现存图，不再重复全扫。
     - **进度窗口**：完成不自动关闭；进度条以读 md 推进、下方文案分阶段说明在做什么；结束后窗口内显示结论行 + 确认按钮，点击确认才退出。
   - **「清理PNG备份」按钮**（`gallery-ui.ts` 的 `openPngCleanDialog` + `store.ts` 的 `scanPngBackups/measurePngBackups/deletePngBackups`）：在「重建索引」和「删除前确认」之间。点开先统计原始 png 数量与占用（逐个 `getBlob` 读 `.size`，TT 无 stat 接口），再提供范围按钮【一周前】【一个月前】【全部】【取消】。判断新旧直接用 stamp（毫秒时间戳），只删 `.png`（webp / md 不动）。
+  - **「存储占用统计」按钮**（`gallery-ui.ts` 的 `openStorageUsageDialog` + `store.ts` 的 `measureStorageUsage`）：紧跟在「清理PNG备份」后面。点击弹窗后才开始逐个 `getBlob` 取 size（8 路并发，进度每 20 个刷一次），分类显示生成图 webp / png 备份 / 参数 md / 图库缩略图 / lora 缩略图 / lora 大图缓存及合计；不在进图库时自动统计（全量读一遍实测约 30 秒，手机更慢）。
 
 ### 落盘（实测确认）
 图片与索引全部落在 `<data_root>/_tauritavern/extension-store/simplecomfy/`（`data_root` 随安装形态变化，见「图库工具栏与存储路径」）：
@@ -136,6 +137,7 @@ simplecomfy/
 ├── blobs/<user×char 哈希>/<stamp>.md     Obsidian 风格参数 md（frontmatter 带 user / char）
 ├── blobs/thumbs/<stamp>.jpg              图库网格缩略图（固定 table，与分组无关）
 ├── blobs/lorathumbs/<lora>.webp          lora 预览缩略图（长边 96px，刷新列表时清空重下）
+├── blobs/loraimgs/<lora>_<url末段>       lora 大图本地缓存（原图，刷新列表时按当前展示图清理过期）
 ├── kv/index/gallery.json                 图库索引：promptHash → {versions, current, user, char}
 ├── kv/index/history.json                 历史墓碑：stamp → {user, char}（已不存在的图，只供日志统计）
 └── kv/index/workflows.json               工作流定义（WorkflowConfig[] 整包）
@@ -185,7 +187,8 @@ simplecomfy/
 - 切工作流下拉框后必须 `refresh()`，否则 lora 按钮的 `disabled` 状态不更新（曾是这个 bug 的根因）。
 - `comfy-api.ts` 的 `fetchLoraList` 会先规范化 weilin 返回：`trainedWords` 是 `{word, civitai, count}` **对象数组**（且混入大量整句描述噪音），用 `pickTrainedWords` 提纯——超 40 字符或带句号的丢弃，`civitai: true` 优先，最多 6 个；`images[].url` 有相对路径，要用 `baseUrl` 补全成绝对地址。
 - **civitai 模型页 URL**：lora 详情里模型页地址在顶层 `links` 数组（`https://civitai.com/models/<id>?modelVersionId=<vid>`），`pickCivitaiUrl` 归一成 `LoraInfo.civitaiUrl`；旧 kv 缓存没有该字段时 `civitaiUrlOf` 现场从 `links`/`raw.civitai` 兜底。跳转和拼 URL 一律走 `civitai.red`（`toCivitaiRed()` 把缓存里的旧 `.com` 也一起替换）。
-- **lora 配图大图浮层**（`lora-thumb-viewer.ts`）：点浮层任意位置或 Esc 关闭（点参数区不关闭）；有 civitai 地址时图片下方居中显示「在 civitai 查看」，点击走 `window.open`（桌面端 = 系统浏览器打开外链，返回 null 即移动端/被拦时复制到剪贴板）。
+- **lora 配图大图浮层**（`lora-thumb-viewer.ts`）：点浮层任意位置或 Esc 关闭（点详情区不关闭）；样式对齐图库大图，单栏展示：首行 lora 名 + 「在 civitai.red 查看」，下面依次是参数标签、negative、positive，标签/复制图标可复制。有 civitai 地址时点击走 `window.open`（桌面端 = 系统浏览器打开外链，返回 null 即移动端/被拦时复制到剪贴板）。
+  - **大图本地缓存**：打开时优先读 `loraimgs` 表缓存，未命中先显示远程原图并后台拉取存缓存；刷新 lora 列表时按新列表的展示图 URL 生成 keep 集合，清掉过期/已删除 lora 的缓存。
   - **展示图优先带参数的 civitai 示例图**：rgthree 的 `images` 第 1 张是本地封面（无参数），后面才是带 `seed/steps/cfg/sampler/model/positive/negative` 的 civitai 示例图；缩略图和大图都取第一张带参数的（没有才退回本地封面），大图底部显示这张图的参数。参数通过文件名从缓存现取，不塞 DOM。
 - **lora 缩略图缓存在 store**（`lorathumbs` 表，webp 长边 96px 约几 KB）：列表从 store 读图，不再每次打开都挂 1~2MB 的远程原图；缺缓存时按需取原图（http url 或 weilin 的 base64）压成 webp 后落盘。`IntersectionObserver` 懒加载，滚动进视口才下。
   - **store key 只允许 `[A-Za-z0-9_.-]`**：中文/空格/括号的 lora 名必须洗成 `_` 再拼短哈希（`loraKey()`），否则整条写入失败（踩过：中文名与带空格名全部存不进去）。
@@ -344,7 +347,7 @@ ImportTime: YYYY-MM-DD HH:mm:ss
 
 ## 图库工具栏与存储路径
 - 工具栏一行两端对齐：左 `◀ [m] /n ▶`（页码输入框显示当前页号，右边 `/n` 固定总页数）；右一排 font-awesome 图标按钮按序 [刷新][打开文件夹(仅桌面)][设置(齿轮)][搜索][收藏]。**设置 / 搜索两个面板互斥**（点开一个自动收起另一个，`syncToolbarPanels()` 统一同步 `settingsOpen`/`filterOpen`）。
-  - 设置面板（外观 + 更多合并）：显示行/列 + 网格间距 + 圆角；按钮行（收藏 / 删除|下载|不显示 / 删除前确认 / 下载提示词）；重建索引 / 清理PNG备份。
+  - 设置面板（外观 + 更多合并）：显示行/列 + 网格间距 + 圆角；按钮行（收藏 / 删除|下载|不显示 / 删除前确认 / 下载提示词）；重建索引 / 清理PNG备份 / 存储占用统计。
   - 搜索面板：关键词行（输入框 + 搜索按钮）+ 筛选栏（user/char/日期 + 清除筛选按钮在行尾）。清除筛选只清 user/char/日期，不动搜索词。**关键词搜索**：点按钮/回车才筛，打字不即时，按 提示词/lora/模型/负面词 做空格分词子串匹配（全部小写）。
 - **`bindGalleryActions` 每个容器只绑一次**（`boundGalleryRoot`）：容器不随切页销毁，重复 bind 会让一个点击触发 N 次，「更多」被翻两次 = 看起来点不动。
 - **「删除前确认」是 `<label data-scu-action="gallery-confirm-label">`，点击由委托手动翻转 checkbox**：里面的 input 是 `pointer-events:none` + 零尺寸，靠 label 原生转发在嵌套面板里会失效（表现为选不了）。
