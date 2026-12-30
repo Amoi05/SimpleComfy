@@ -20,7 +20,8 @@
 - 占据酒馆原生背景菜单，点击「背景」按钮切回原菜单。
 - **工作流参数按钮**：点击弹 `workflow-panel.ts` 浮动面板。
 - **调整 Lora 堆是内嵌折叠项**：展开时才 mount；已选区在上、候选区在下。
-  - 已选行：文本 | 启用开关 | 强度 | 文本权重 | 删除；关闭时整行置灰。
+  - 已选行：缩略图 | 启用开关 | 名称 | 强度数字框 | 文本强度数字框 | 移除 x（实心引号色小按钮）；关闭时整行置灰。
+  - 已选标题行右侧「隐藏文本强度」勾选（存 localStorage，默认不隐藏）：隐藏只是不渲染文本强度框，`text_encoder_weight` 原值照常保留并写回工作流。
   - 每改一下（开关/强度/增删）立即写回工作流，无保存按钮。
 - **Lora 数据结构语义**（weilin）：`temp_lora_str` = 完整列表（每条带 `hidden`）；`lora_str` = 仅启用的条目。`readLoraStack` 优先读 `temp_lora_str`，`writeLoraStack` 写 temp 完整、lora_str 筛选后。
 
@@ -92,7 +93,7 @@
   - `user`/`char` 取自 `ctx().name1` / `ctx().name2`，**仅用于后期统计，不参与核对**。
   - 正文提示词永不改动 → 哈希恒定 → 改词也不会让卡片丢掉历史图。
 - `gallery-ui.ts`：图库面板（缩略图网格 + 点开看大图 + 刷新）。
-  - **网格不读 md、不显示提示词**：`collectItems` 只做 `scanImages` + `loadGalleryMap`（内存建 stamp→user/char），**逐张串行 `loadMetaMd` 曾导致首次进图库卡好几秒，已删除**。提示词只在点开大图时按需读那一张。
+  - **网格不读 md、不显示提示词**：`collectItems` 只读 gallery（`loadStampOwnerMap`），**逐张串行 `loadMetaMd` 曾导致首次进图库卡好几秒，已删除**。提示词只在点开大图时按需读那一张。
   - 缩略图读取失败整格移除，**不显示「读取失败」**。
   - 网格加载走缩略图（320px）：`listThumbKeys` 一次查已存在的缩略图，`runPool` 并发 8 张并行读，
     `thumbUrlCache` 缓存 objectURL 去重。旧图没缩略图时懒生成一次并回存，本次直接用生成的缩略图。
@@ -119,6 +120,7 @@
   - **「重建索引」按钮**（`rebuild-index.ts` / `rebuildIndex()`，刷新按钮左边）：扫所有分组目录，把**尚未写进 gallery.json 的时间戳命名 webp** 补登记（连接失败后手动塞图用）。
     - 只认 `<数字>.webp`（stamp = 文件名），png / 非数字命名（如 UUID）一律不动；图→webp/md/改名由外部流程负责，按钮只登记索引。
     - prompt 取同名 md 正文（`parseMdPrompt`），缺则用 `'1girl,solo'` 的哈希兜底；user/char 取 md frontmatter，缺则从同目录已索引图反推，仍缺跳过。
+    - 对账：gallery 里磁盘已不存在的图归档到 history；清理无 png/webp 对应的残留 md；缩略图缺补建、孤儿删除。
   - **「清理PNG备份」按钮**（`gallery-ui.ts` 的 `openPngCleanDialog` + `store.ts` 的 `scanPngBackups/measurePngBackups/deletePngBackups`）：在「重建索引」和「删除前确认」之间。点开先统计原始 png 数量与占用（逐个 `getBlob` 读 `.size`，TT 无 stat 接口），再提供范围按钮【一周前】【一个月前】【全部】【取消】。判断新旧直接用 stamp（毫秒时间戳），只删 `.png`（webp / md 不动）。
 
 ### 落盘（实测确认）
@@ -132,13 +134,15 @@ simplecomfy/
 ├── blobs/thumbs/<stamp>.jpg              图库网格缩略图（固定 table，与分组无关）
 ├── blobs/lorathumbs/<lora>.webp          lora 预览缩略图（长边 96px，刷新列表时清空重下）
 ├── kv/index/gallery.json                 图库索引：promptHash → {versions, current, user, char}
+├── kv/index/history.json                 历史墓碑：stamp → {user, char}（已不存在的图，只供日志统计）
 └── kv/index/workflows.json               工作流定义（WorkflowConfig[] 整包）
 ```
 
 - **图片与 md 按「user×char」分表（物理子目录）**：table 名 = `groupKey(user, char)`（djb2 哈希），同名 user×char 天然落同一目录。table/key 只允许 `[A-Za-z0-9_.-]`（不能带 `/`、中文、空格），所以用哈希而非可读名。可读的 user/char 仍存在 gallery.json 与 md 里。
 - **旧数据迁移走脚本（手动）**：`migrate_legacy.py`（放插件根目录，用户自己跑）。读 `kv/index/gallery.json` 的 user/char，把旧 `images/`+`meta/` 平铺图**复制**到 `blobs/<groupKey>/` 分组目录（旧文件不删，占双份空间作保底）；md 缺 user/char 时顺带补两行。哈希与插件 `groupKey` 完全一致（Python 复现了 JS 的 ToInt32）。插件**不再自动迁移**。
 - **存 png 备份开关**（`settings.saveOriginal`）：始终存 webp 供加载；开启时额外存原始 png（ComfyUI 原图，带完整元数据）作手动翻找用。删除时 webp/png 一起清。
-- `scanImages` 扫**所有非固定表**（跳过 thumbs/lorathumbs/index/main/images/meta），同一 stamp 同时有 png+webp 时优先 webp。定位某张图所属目录靠内存缓存 `stampTableCache`（registerImage 写入 + ensureStampIndex 从 gallery.json 重建；miss 时扫表兜底），**读图/删图签名不变**。
+- `scanImages` 扫**所有非固定表**（跳过 thumbs/lorathumbs/index/main/images/meta），同一 stamp 同时有 png+webp 时优先 webp。定位某张图所属目录靠内存缓存 `stampTableCache`（registerImage 写入 + ensureStampIndex 从 gallery.json 重建；miss 时扫表兜底），**读图/删图签名不变**。现在只有重建索引用 `scanImages`。
+- **gallery 是唯一权威索引**：图库 / 日志 / 正文槽位都只读 gallery（不再扫盘）；gallery 只存现存图。已不存在的图（删除 / 磁盘缺失 / 读图失败自愈）由 `archiveStamp` 从 gallery 移到 `history`，日志统计 = gallery + history 并集。读图缺 webp 时先读 png 转 webp 补存，兜底也失败则归档；归档与重建索引都会清掉无 png/webp 对应的残留 md。ext 全程按 webp 处理。
 
 - **gallery的promptHash是对应正文定位的原始prompt，而不是实际生图prompt！**
 
@@ -155,6 +159,7 @@ simplecomfy/
 - 前缀 `scu`，日志 `[scu]`；样式限定 `#scu-app` / `.scu-*`，用酒馆主题变量。
 - 配置存 `extensionSettings['SimpleComfy']`，跨聊天全局持久化。
 - 所有错误只记日志不冒泡；外部请求带超时。
+- **数字输入框统一规则**：不再用 `scu-no-spin`，CSS 用 `.scu-input[type="number"]` 统一隐藏上下箭头；`number-wheel.ts` 的 `bindNumberWheel(root)` 在设置面板根上委托 `wheel`，按住 Ctrl 才按 step 增减并派发 `input`/`change`（不按 Ctrl 不拦截，页面正常滚动）。
 
 ## 设置面板结构（tab 分页）
 - `panel-render.ts`：标签栏 + 分页渲染（工作流 / 图库 / 排队 / 日志 / 连接设置）。无顶部标题栏，关闭按钮在标签栏最右侧。
@@ -163,6 +168,7 @@ simplecomfy/
   - 组合下拉的选项用 `data-user`/`data-char` 存值（不要往 option value 里塞分隔符，HTML 属性会吃掉控制字符）。
 - `queue-ui.ts`：任务列表。取消排队中 / 取消全部（`POST /interrupt` 打断正在跑的）/ 单条取消 / 清除已结束。
 - `log-ui.ts`：日志页 = 图表（柱形图 / 热力图 两键切换）+ 统计卡片。
+  - **数据来源**：`collectStats` 用 `loadStampOwnerMap` + `loadHistory`（gallery + history 并集），删了图也计入历史统计。
   - **图表切换**：`chartMode = 'bar' | 'heat'`，按钮切，默认柱形图。
   - **柱形图**：一天一根堆叠各组合；数字贴柱顶（`scu-bar-total` 在 `scu-bar-grow` 里位于 stack 之上）；跨年份分隔线 `scu-bar-stack-year` 只画在 stack 上，不延伸到日期标签。**高亮（hover / 选中）画在 `.scu-bar-grow` 上用 `outline` + 负 offset，不再给 `.scu-bar-col` 换 background**——outline 不占布局，柱子高度不会因高亮跳动。
   - **柱区高度必须能算出来，否则 outline 会框住整列**：`.scu-bar-grow` 带 `height: var(--scu-bar-grow-h, 164px)`、`.scu-bar-day` 带 `flex:0 0 auto`、`.scu-chart-bars` 用 `--scu-bar-total-h`（216px）。只写 `flex:1` + 底部日期行不定高时，实测 grow 高度解析不出来（200px 父容器算成 0），描边会跟着撑到整列——别拆掉这几个显式高度。
@@ -233,7 +239,7 @@ simplecomfy/
 - **删除不存在的文件不再报后端错误**：`store.deleteImageBlob` 删前先 `listBlobKeys` 查 key 是否存在，不存在直接跳过（`saveOriginal=false` 时没存 png，旧逻辑对缺失 png 调 `deleteBlob` 会弹宿主「后端错误 Not found」）。
 - 大图预览右上角有删除 + 关闭。
 - **全屏看图底部工具栏新增删除按钮（x 号）**：正文/图库打开的全屏都有。点击弹与图库相同的删除确认框（`confirmDeleteDialog`），确认后调 `onDelete(stamp, ext)` 回调。删除后从 `items` 里 splice 当前项、释放 objectURL、渲染下一张；删空则关闭。`root.scuFrom` 一并清掉（原图没了，不再缩回）。`FsOptions.onDelete` 由调用方实现：图库走 `removeImageRecord + refreshCurrentGrid + resyncSlots`，正文走 `removeImageRecord + releaseSlotUrl + showGroupInSlot`。
-- 删除统一走 `store.removeImageRecord(stamp, ext)`：图片本体 + 参数 md + `gallery.json` 里所有引用一起清；分组删空就整个摘掉。
+- 删除统一走 `store.removeImageRecord(stamp, ext)`：图片本体 + 参数 md + `gallery.json` 里所有引用一起清；分组删空就整个摘掉。该图同时从 gallery 移入 `history` 墓碑（日志仍计入）。
 - `gallery-ui.ts` 用 `currentRefresh` 记住当前网格的刷新函数，独立面板和内嵌页共用 `bindGalleryActions`。
 - 恢复图片：按正文提示词 hash 找分组（`restoreSlotImages` / `showGroupInSlot`）。
   - **`restoreSlotImages` 必须加「恢复中」标记（`data-scu-restoring`）**：`renderAllMessages` 会被多个 setTimeout（0/120/400/1000/2500/5000ms）反复调用，而 `renderVersion` 要 await 读图才写 `scuStamp`；不加标记时上一轮还没写完下一轮又把同一槽位拉进来 → 多轮并发渲染同一槽位 → 首次进聊天闪图。

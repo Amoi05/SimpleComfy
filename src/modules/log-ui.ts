@@ -13,7 +13,7 @@
  */
 
 import { jumpToGallery } from './gallery-ui';
-import { loadGalleryMap, scanImages } from './store';
+import { loadHistory, loadStampOwnerMap } from './store';
 
 interface DaySeries {
     /** 组合键 user×char → 该组合在这天的数量。 */
@@ -128,22 +128,24 @@ function comboColor(combo: string): string {
 }
 
 
-/** 统计每天每组合的数量。 */
+/** 统计每天每组合的数量。历史全部图：现存（gallery）+ 已不在的（history 墓碑）。 */
 async function collectStats(): Promise<Map<string, DaySeries>> {
-    const present = await scanImages();
-    const map = await loadGalleryMap();
-    // 时间戳 → 组合
+    const comboOf = (user: string, char: string): string => `${user || '未知user'}×${char || '未知角色'}`;
     const owner = new Map<number, string>();
-    for (const group of Object.values(map)) {
-        const combo = `${group.user || '未知user'}×${group.char || '未知角色'}`;
-        for (const stamp of group.versions ?? []) {
-            owner.set(stamp, combo);
+    const present = await loadStampOwnerMap();
+    for (const [stamp, o] of present) {
+        owner.set(stamp, comboOf(o.user, o.char));
+    }
+    const history = await loadHistory();
+    for (const [key, h] of Object.entries(history)) {
+        const stamp = Number(key);
+        if (Number.isFinite(stamp)) {
+            owner.set(stamp, comboOf(h.user, h.char));
         }
     }
     const days = new Map<string, DaySeries>();
-    for (const stamp of present.keys()) {
+    for (const [stamp, combo] of owner) {
         const day = dayKey(stamp);
-        const combo = owner.get(stamp) ?? '未归属';
         let series = days.get(day);
         if (!series) {
             series = { byCombo: {}, total: 0 };

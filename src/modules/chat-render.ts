@@ -19,11 +19,11 @@ import {
     isFavorite,
     loadImageBlob,
     loadMetaMd,
+    loadStampOwnerMap,
     parseMdPrompt,
     promptHash,
     removeImageRecord,
     resolveGroup,
-    scanImages,
     setVersionToStamp,
     stepVersion,
     toggleFavorite,
@@ -71,8 +71,7 @@ function confirmDialog(title: string, message: string, danger = false, confirmLa
 
 /** 把某张图存成本地文件（走大图同一套下载规则：webp 附带 md，png 只下 png）。 */
 async function downloadImage(stamp: number, ext: string): Promise<void> {
-    const present = await scanImages();
-    const realExt = present.get(stamp) ?? ext;
+    const realExt = ext || 'webp';
     const item: FsItem = {
         stamp,
         ext: realExt,
@@ -84,12 +83,7 @@ async function downloadImage(stamp: number, ext: string): Promise<void> {
 /** 读某张图的实际像素尺寸。 */
 async function loadMetaSize(stamp: number): Promise<{ width: number; height: number } | null> {
     try {
-        const present = await scanImages();
-        const ext = present.get(stamp);
-        if (!ext) {
-            return null;
-        }
-        const blob = await loadImageBlob(stamp, ext);
+        const blob = await loadImageBlob(stamp, 'webp');
         const url = URL.createObjectURL(blob);
         try {
             const img = new Image();
@@ -691,16 +685,15 @@ function restoreActiveStatus(slot: HTMLElement): void {
 }
 
 /** 按正文提示词哈希刷新槽位显示（显示当前指针那一张）。 */
-async function showGroupInSlot(slot: HTMLElement, present?: Map<number, string>): Promise<void> {
+async function showGroupInSlot(slot: HTMLElement): Promise<void> {
     const hash = slotHash(slot);
-    const group = await resolveGroup(hash, present);
+    const group = await resolveGroup(hash);
     if (!group) {
         resetSlotToEmpty(slot);
         return;
     }
     const stamp = group.versions[group.current];
-    const ext = present?.get(stamp) ?? (await scanImages()).get(stamp) ?? 'webp';
-    await renderVersion(slot, stamp, ext, group);
+    await renderVersion(slot, stamp, 'webp', group);
     markSlotPlaceholders();
 }
 
@@ -1134,9 +1127,7 @@ async function deleteCurrentImageNoConfirm(slot: HTMLElement): Promise<void> {
         return;
     }
     try {
-        const present = await scanImages();
-        const ext = present.get(stamp) ?? 'webp';
-        await removeImageRecord(stamp, ext);
+        await removeImageRecord(stamp, 'webp');
         releaseSlotUrl(slot);
         delete slot.dataset.scuStamp;
         await showGroupInSlot(slot);
@@ -1193,9 +1184,7 @@ async function openImageDeleteMenu(slot: HTMLElement): Promise<void> {
         }
         if (stamp) {
             try {
-                const present = await scanImages();
-                const ext = present.get(stamp) ?? 'webp';
-                await removeImageRecord(stamp, ext);
+                await removeImageRecord(stamp, 'webp');
             } catch (err) {
                 console.warn('[scu] 删除图片失败:', stamp, err);
             }
@@ -1276,8 +1265,7 @@ function toggleActionsMenu(slot: HTMLElement): void {
  */
 async function collectSlotVersions(slot: HTMLElement): Promise<{ items: FsItem[]; index: number }> {
     const hash = slotHash(slot);
-    const present = await scanImages();
-    const group = await resolveGroup(hash, present);
+    const group = await resolveGroup(hash);
     const currentStamp = slot.dataset.scuStamp ? parseInt(slot.dataset.scuStamp, 10) : 0;
     const currentUrl = slot.dataset.scuSlotUrl ?? '';
     if (!group) {
@@ -1286,10 +1274,7 @@ async function collectSlotVersions(slot: HTMLElement): Promise<{ items: FsItem[]
     const items: FsItem[] = [];
     let index = 0;
     for (const stamp of group.versions) {
-        const ext = present.get(stamp);
-        if (!ext) {
-            continue;
-        }
+        const ext = 'webp';
         if (stamp === currentStamp) {
             index = items.length;
         }
@@ -1480,8 +1465,8 @@ async function restoreSlotImages(): Promise<void> {
         if (!slots.length) {
             return;
         }
-        const present = await scanImages();
-        if (!present.size) {
+        const owner = await loadStampOwnerMap();
+        if (!owner.size) {
             return;
         }
         for (const slot of slots) {
@@ -1493,7 +1478,7 @@ async function restoreSlotImages(): Promise<void> {
             }
             slot.dataset.scuRestoring = '1';
             try {
-                await showGroupInSlot(slot, present);
+                await showGroupInSlot(slot);
             } finally {
                 delete slot.dataset.scuRestoring;
             }
@@ -1515,16 +1500,16 @@ export async function resyncSlots(): Promise<void> {
         if (!slots.length) {
             return;
         }
-        const present = await scanImages();
+        const owner = await loadStampOwnerMap();
         for (const slot of slots) {
             const stamp = slot.dataset.scuStamp ? parseInt(slot.dataset.scuStamp, 10) : 0;
             // 图还在就跳过，避免无谓的重渲染（objectURL 一换会闪）
-            if (stamp && present.has(stamp)) {
+            if (stamp && owner.has(stamp)) {
                 continue;
             }
             releaseSlotUrl(slot);
             delete slot.dataset.scuStamp;
-            await showGroupInSlot(slot, present);
+            await showGroupInSlot(slot);
         }
         markSlotPlaceholders();
     } catch (err) {

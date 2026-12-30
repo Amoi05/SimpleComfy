@@ -66,6 +66,9 @@ export interface SlotGroup {
 /** gallery.json 的内容：正文提示词哈希 → 分组状态。 */
 export type GalleryMap = Record<string, SlotGroup>;
 
+/** history.json 的内容：已不存在的图 stamp → 归属（只供日志统计）。 */
+export type HistoryMap = Record<string, { user: string; char: string }>;
+
 interface ExtensionStore {
     setBlob(o: { namespace: string; table?: string; key: string; data: Blob | ArrayBuffer | Uint8Array | string }): Promise<void>;
     getBlob(o: { namespace: string; table?: string; key: string }): Promise<Blob>;
@@ -85,6 +88,8 @@ const T_INDEX = 'index';
 const INDEX_KEY = 'gallery';
 /** 图库关键词搜索索引（整表 kv，与 gallery 同表并列）：Record<stamp, SearchIndexEntry>。 */
 const SEARCH_KEY = 'search';
+/** 已不存在的图（已删/磁盘缺失）的历史墓碑：Record<stamp, {user, char}>，只供日志统计。 */
+const HISTORY_KEY = 'history';
 
 /**
  * 图片与参数 md 按「user×char」分表存放：table 名 = groupKey(user, char)。
@@ -212,7 +217,24 @@ export async function loadImageBlob(stamp: number, ext: string): Promise<Blob> {
     if (!table) {
         throw new Error(`图片不存在：${stamp}.${ext}`);
     }
-    return store.getBlob({ namespace: NAMESPACE, table, key: `${stamp}.${ext}` });
+    try {
+        return await store.getBlob({ namespace: NAMESPACE, table, key: `${stamp}.${ext}` });
+    } catch (err) {
+        if (ext === 'webp') {
+            // 兜底：webp 缺失（如 png→webp 转换失败），读 png 转 webp 补存后再返回
+            try {
+                const png = await store.getBlob({ namespace: NAMESPACE, table, key: `${stamp}.png` });
+                const webp = await toWebp(png);
+                await store.setBlob({ namespace: NAMESPACE, table, key: `${stamp}.webp`, data: webp });
+                return webp;
+            } catch {
+                // png 也没有，走失败归档
+            }
+        }
+        // 读图失败说明磁盘上已无此图：把它从 gallery 归档到 history（日志仍可统计）
+        void archiveStamp(stamp).catch((e) => console.warn('[scu] 归档缺失图片失败:', stamp, e));
+        throw err;
+    }
 }
 
 /** 读取缩略图 Blob；不存在抛错。 */
@@ -513,6 +535,32 @@ async function tableHasKey(table: string, key: string): Promise<boolean> {
     }
 }
 
+/** 删除某张表下指定 key 的 blob（失败仅记日志）。 */
+export async function deleteBlobKey(table: string, key: string): Promise<void> {
+    try {
+        const store = await getStore();
+        await store.deleteBlob({ namespace: NAMESPACE, table, key });
+    } catch (err) {
+        console.warn('[scu] 删除文件失败（可能本就不存在）:', table, key, err);
+    }
+}
+
+/** 删掉某张表里「无 webp/png 图片」的残留 md（图已不在时调用）。 */
+async function deleteOrphanMetaMdInTable(table: string, stamp: number): Promise<void> {
+    try {
+        const store = await getStore();
+        const keys = await store.listBlobKeys({ namespace: NAMESPACE, table });
+        if (keys.includes(`${stamp}.webp`) || keys.includes(`${stamp}.png`)) {
+            return;
+        }
+        if (keys.includes(`${stamp}.md`)) {
+            await store.deleteBlob({ namespace: NAMESPACE, table, key: `${stamp}.md` });
+        }
+    } catch (err) {
+        console.warn('[scu] 删除无图 md 失败:', stamp, err);
+    }
+}
+
 /** 删除图片本体（按 stamp 定位分组表）；文件不存在就跳过，不触发后端报错。 */
 export async function deleteImageBlob(stamp: number, ext: string): Promise<void> {
     const table = await resolveStampTable(stamp);
@@ -568,24 +616,7 @@ export async function removeImageRecord(stamp: number, ext: string): Promise<voi
     await deleteMetaMd(stamp);
     await deleteThumbBlob(stamp);
     await deleteSearchEntry(stamp);
-    const map = await loadGalleryMap();
-    let changed = false;
-    for (const [hash, group] of Object.entries(map)) {
-        if (!group?.versions?.includes(stamp)) {
-            continue;
-        }
-        const versions = group.versions.filter((v) => v !== stamp);
-        if (versions.length) {
-            const current = Math.min(group.current, versions.length - 1);
-            map[hash] = { ...group, versions, current };
-        } else {
-            delete map[hash];
-        }
-        changed = true;
-    }
-    if (changed) {
-        await saveGalleryMap(map);
-    }
+    await archiveStamp(stamp);
 }
 
 /** 保存参数 md（与图片同属 user×char 分组表）。 */
@@ -1119,6 +1150,73 @@ export async function saveGalleryMap(map: GalleryMap): Promise<void> {
     await store.setJson({ namespace: NAMESPACE, table: T_INDEX, key: INDEX_KEY, value: map });
 }
 
+/** 读取历史墓碑（已不存在的图）；没有返回空对象。 */
+export async function loadHistory(): Promise<HistoryMap> {
+    try {
+        const store = await getStore();
+        const res = await store.tryGetJson({ namespace: NAMESPACE, table: T_INDEX, key: HISTORY_KEY });
+        if (!res.found || !res.value || typeof res.value !== 'object' || Array.isArray(res.value)) {
+            return {};
+        }
+        return res.value as HistoryMap;
+    } catch (err) {
+        console.warn('[scu] 读取历史墓碑失败:', err);
+        return {};
+    }
+}
+
+/** 覆盖写历史墓碑。 */
+export async function saveHistory(history: HistoryMap): Promise<void> {
+    const store = await getStore();
+    await store.setJson({ namespace: NAMESPACE, table: T_INDEX, key: HISTORY_KEY, value: history });
+}
+
+/**
+ * 把 gallery 里某个 stamp 移到 history（归档已不存在的图）。
+ * 幂等：stamp 已不在 gallery 就跳过，不重复写 history。
+ */
+export async function archiveStamp(stamp: number): Promise<void> {
+    const map = await loadGalleryMap();
+    let owner: { user: string; char: string } | null = null;
+    for (const [hash, group] of Object.entries(map)) {
+        if (!group?.versions?.includes(stamp)) {
+            continue;
+        }
+        owner = { user: group.user ?? '', char: group.char ?? '' };
+        const versions = group.versions.filter((v) => v !== stamp);
+        if (versions.length) {
+            const current = Math.min(group.current, versions.length - 1);
+            map[hash] = { ...group, versions, current };
+        } else {
+            delete map[hash];
+        }
+    }
+    if (!owner) {
+        return;
+    }
+    await saveGalleryMap(map);
+    const history = await loadHistory();
+    history[String(stamp)] = owner;
+    await saveHistory(history);
+    // 图已不在：顺手删掉没有 png/webp 对应的残留 md
+    const table = stampTableCache.get(stamp) ?? groupKey(owner.user, owner.char);
+    await deleteOrphanMetaMdInTable(table, stamp);
+}
+
+/** 遍历 gallery 所有分组的 versions，得到 stamp → 归属（只含当前存在的图）。 */
+export async function loadStampOwnerMap(): Promise<Map<number, { user: string; char: string }>> {
+    const map = await loadGalleryMap();
+    const out = new Map<number, { user: string; char: string }>();
+    for (const group of Object.values(map)) {
+        for (const stamp of group.versions ?? []) {
+            if (typeof stamp === 'number') {
+                out.set(stamp, { user: group.user ?? '', char: group.char ?? '' });
+            }
+        }
+    }
+    return out;
+}
+
 /** lora 列表缓存（全局一份，不分工作流）。 */
 const LORA_CACHE_KEY = 'lora_list';
 
@@ -1195,18 +1293,17 @@ export async function saveModelCatalog(catalog: unknown): Promise<void> {
 }
 
 /**
- * 拿一个分组：versions 只保留目录里真实存在的图（删掉的自动消失）。
+ * 拿一个分组：直接以 gallery 记录为准（不再扫盘过滤）。
  * current 是下标，越界或指向已删的图时回落到最后一版。
  */
-export async function resolveGroup(hash: string, existing?: Map<number, string>): Promise<SlotGroup | null> {
+export async function resolveGroup(hash: string): Promise<SlotGroup | null> {
     const map = await loadGalleryMap();
     const saved = map[hash];
     if (!saved) {
         return null;
     }
-    const present = existing ?? (await scanImages());
     const versions = (Array.isArray(saved.versions) ? saved.versions : [])
-        .filter((v) => typeof v === 'number' && present.has(v))
+        .filter((v) => typeof v === 'number')
         .sort((a, b) => a - b);
     if (!versions.length) {
         return null;
@@ -1222,7 +1319,7 @@ export async function resolveGroup(hash: string, existing?: Map<number, string>)
 
 /**
  * 把分组当前指针直接指到某张图（大图里翻到最后那张，退出后正文跟着显示它）。
- * 只认真实存在的版本；图不在或分组没了返回 false。
+ * 只在分组记录的版本里找；找不到返回 false。
  */
 export async function setVersionToStamp(hash: string, stamp: number): Promise<boolean> {
     const map = await loadGalleryMap();
@@ -1230,12 +1327,8 @@ export async function setVersionToStamp(hash: string, stamp: number): Promise<bo
     if (!saved) {
         return false;
     }
-    const present = await scanImages();
-    if (!present.has(stamp)) {
-        return false;
-    }
     const versions = (Array.isArray(saved.versions) ? saved.versions : [])
-        .filter((v) => typeof v === 'number' && present.has(v))
+        .filter((v) => typeof v === 'number')
         .sort((a, b) => a - b);
     const idx = versions.indexOf(stamp);
     if (idx < 0) {
@@ -1261,16 +1354,15 @@ export async function registerImage(hash: string, stamp: number, user: string, c
     stampTableCache.set(stamp, groupKey(user, char));
 }
 
-/** 在当前分组的真实存在版本里前后移动下标（首尾循环）。返回是否移动成功。 */
+/** 在当前分组记录的版本里前后移动下标（首尾循环）。返回是否移动成功。 */
 export async function stepVersion(hash: string, direction: 1 | -1): Promise<boolean> {
     const map = await loadGalleryMap();
     const saved = map[hash];
     if (!saved) {
         return false;
     }
-    const present = await scanImages();
     const versions = (Array.isArray(saved.versions) ? saved.versions : [])
-        .filter((v) => typeof v === 'number' && present.has(v))
+        .filter((v) => typeof v === 'number')
         .sort((a, b) => a - b);
     if (versions.length < 2) {
         return false;

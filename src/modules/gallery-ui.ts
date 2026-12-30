@@ -16,17 +16,16 @@ import {
     ensureFavoritesLoaded,
     isFavorite,
     listThumbKeys,
-    loadGalleryMap,
     loadImageBlob,
     loadMetaMd,
     loadSearchIndex,
+    loadStampOwnerMap,
     loadThumbBlob,
     makeThumbnail,
     measurePngBackups,
     parseMdPrompt,
     removeImageRecord,
     saveThumbBlob,
-    scanImages,
     toggleFavorite,
     FAVORITES_CHANGED_EVENT,
     type SearchIndexEntry,
@@ -418,6 +417,9 @@ async function doRebuildIndex(onDone: () => void): Promise<void> {
         if (r.thumbsDeleted) {
             parts.push(`清理缩略图 ${r.thumbsDeleted} 张`);
         }
+        if (r.mdDeleted) {
+            parts.push(`清理无图 md ${r.mdDeleted} 个`);
+        }
         toast(`重建索引完成：${parts.join('，')}`);
     } catch (err) {
         console.error('[scu] 重建索引失败:', err);
@@ -655,26 +657,17 @@ function openViewer(index: number): void {
 }
 
 /**
- * 收集图库里所有实际存在的图。
+ * 收集图库里所有已登记的图（以 gallery 为准，不再扫磁盘）。
  *
  * 图库网格不显示提示词，所以这一层**不读任何 md 文件**——
  * 之前对每张图串行 `loadMetaMd` 是首次进入卡好几秒的根因，全部删掉。
  * 提示词只在点开大图时才按需读那一张（openViewer 的 prompt 回调）。
  */
 async function collectItems(): Promise<GalleryItem[]> {
-    const present = await scanImages();
-    const map = await loadGalleryMap();
-    // 时间戳 → 它属于哪个分组（拿 user/char）；纯内存遍历，毫秒级
-    const owner = new Map<number, { user: string; char: string }>();
-    for (const group of Object.values(map)) {
-        for (const stamp of group.versions ?? []) {
-            owner.set(stamp, { user: group.user ?? '', char: group.char ?? '' });
-        }
-    }
+    const owner = await loadStampOwnerMap();
     const out: GalleryItem[] = [];
-    for (const [stamp, ext] of present) {
-        const o = owner.get(stamp);
-        out.push({ stamp, ext, prompt: '', user: o?.user ?? '', char: o?.char ?? '' });
+    for (const [stamp, o] of owner) {
+        out.push({ stamp, ext: 'webp', prompt: '', user: o.user, char: o.char });
     }
     return out;
 }
@@ -1445,7 +1438,7 @@ export function galleryToolbarHtml(): string {
                     <button class="scu-btn scu-btn-icon" data-scu-action="gallery-prev" title="上一页">
                         <i class="fa-solid fa-chevron-left"></i>
                     </button>
-                    <input class="scu-input scu-input-num scu-gallery-jump scu-no-spin" type="number" min="1" data-scu-role="gallery-jump" title="直接跳到第几页">
+                    <input class="scu-input scu-input-num scu-gallery-jump" type="number" min="1" data-scu-role="gallery-jump" title="直接跳到第几页">
                     <span class="scu-hint scu-gallery-pageno" data-scu-role="gallery-pageno">1 / 1</span>
                     <button class="scu-btn scu-btn-icon" data-scu-action="gallery-next" title="下一页">
                         <i class="fa-solid fa-chevron-right"></i>
@@ -1468,17 +1461,17 @@ export function galleryToolbarHtml(): string {
             <div class="scu-gallery-more scu-gallery-settings-panel"${settingsOpen ? '' : ' style="display:none"'}>
                 <div class="scu-gallery-more-row">
                     <label class="scu-gallery-num-field">显示
-                        <input class="scu-input scu-input-num scu-gallery-jump scu-no-spin" type="number" min="1" data-scu-role="gallery-rows">
+                        <input class="scu-input scu-input-num scu-gallery-jump" type="number" min="1" data-scu-role="gallery-rows">
                         <span>行</span>
-                        <input class="scu-input scu-input-num scu-gallery-jump scu-no-spin" type="number" min="1" data-scu-role="gallery-cols">
+                        <input class="scu-input scu-input-num scu-gallery-jump" type="number" min="1" data-scu-role="gallery-cols">
                         <span>列</span>
                     </label>
                     <label class="scu-gallery-num-field">网格间距
-                        <input class="scu-input scu-input-num scu-gallery-jump scu-no-spin" type="number" min="0" max="40" data-scu-role="gallery-gridgap">
+                        <input class="scu-input scu-input-num scu-gallery-jump" type="number" min="0" max="40" data-scu-role="gallery-gridgap">
                         <span>px</span>
                     </label>
                     <label class="scu-gallery-num-field">圆角
-                        <input class="scu-input scu-input-num scu-gallery-jump scu-no-spin" type="number" min="0" max="40" data-scu-role="gallery-radius">
+                        <input class="scu-input scu-input-num scu-gallery-jump" type="number" min="0" max="40" data-scu-role="gallery-radius">
                         <span>px</span>
                     </label>
                 </div>
