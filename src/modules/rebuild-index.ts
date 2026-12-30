@@ -8,7 +8,8 @@
  *   - 只登记 webp（png 仅作备份）；无 png/webp 对应的残留 md 会被清理；
  *   - stamp = 文件名去掉 .webp（外部流程已把文件夹改为时间戳命名）；
  *   - prompt 取同名 md 正文，缺失用 '1girl,solo' 兜底；
- *   - user/char 取同名 md 的 frontmatter，缺失时从同目录已索引图反推，仍缺则跳过。
+ *   - user/char 取同名 md 的 frontmatter，缺失时从同目录已索引图反推，仍缺则跳过；
+ *   - 已在 gallery 的图不会重复登记，只有搜索索引缺条目时才补读其 md。
  */
 
 import {
@@ -104,6 +105,8 @@ function parseUserChar(md: string): { user: string; char: string } | null {
 export interface RebuildResult {
     /** 新加入索引的张数。 */
     added: number;
+    /** 新写入搜索索引的条数。 */
+    searchAdded: number;
     /** 已在索引、跳过的张数。 */
     alreadyIndexed: number;
     /** 因缺 user/char 等原因跳过的张数。 */
@@ -128,10 +131,11 @@ export type RebuildProgress = (phase: RebuildPhase, done: number, total: number,
  * 传入 onProgress 时逐张回调进度（图多时用于展示进度，避免看起来像卡死）。
  */
 export async function rebuildIndex(onProgress?: RebuildProgress): Promise<RebuildResult> {
-    const result: RebuildResult = { added: 0, alreadyIndexed: 0, skipped: 0, thumbsCreated: 0, thumbsDeleted: 0, mdDeleted: 0 };
+    const result: RebuildResult = { added: 0, searchAdded: 0, alreadyIndexed: 0, skipped: 0, thumbsCreated: 0, thumbsDeleted: 0, mdDeleted: 0 };
     onProgress?.('index', 0, 0, '正在扫描目录…');
 
     const map = await loadGalleryMap();
+    const searchIndex = await loadSearchIndex();
 
     // 已索引的 stamp → 它所属分组的 user/char（用于同目录反推兜底）
     const indexed = new Map<number, { user: string; char: string }>();
@@ -147,6 +151,8 @@ export async function rebuildIndex(onProgress?: RebuildProgress): Promise<Rebuil
 
     // 第一遍：只读 key，收集待处理项、孤儿 md，并顺带记录现存图（替代后续 scanImages 全量扫）。
     const pending: Array<{ table: string; key: string; stamp: number }> = [];
+    // 已在图库、但搜索索引缺条目的老图 → 只读 md 补搜索索引
+    const searchBackfill: Array<{ table: string; stamp: number }> = [];
     const orphanMds: Array<{ table: string; key: string }> = [];
     const images = new Map<number, string>();
     for (const table of tables) {
@@ -167,7 +173,11 @@ export async function rebuildIndex(onProgress?: RebuildProgress): Promise<Rebuil
                 cacheStampTable(stamp, table);
                 const isWebp = /\.webp$/i.test(key);
                 if (isWebp) {
-                    pending.push({ table, key, stamp });
+                    if (!indexed.has(stamp)) {
+                        pending.push({ table, key, stamp });
+                    } else if (!searchIndex.has(stamp)) {
+                        searchBackfill.push({ table, stamp });
+                    }
                 }
                 const prevExt = images.get(stamp);
                 if (isWebp || !prevExt) {
@@ -194,15 +204,17 @@ export async function rebuildIndex(onProgress?: RebuildProgress): Promise<Rebuil
         result.mdDeleted++;
     }
 
-    const total = pending.length;
+    const mdKey = (table: string, stamp: number): string => `${table}\u0000${stamp}`;
+    const mdWork = [...pending, ...searchBackfill];
+    const total = mdWork.length;
     let done = 0;
-    // 进度条以「读 md」为准：每读完一个参数文件推进一格
+    // 进度条以「读 md」为准：每读完一个参数文件推进一格（只读新图 + 搜索索引缺失的老图）
     onProgress?.('index', 0, total, total ? '正在读取参数文件…' : '没有需要读取的参数文件');
 
     const mdMap = new Map<string, string | null>();
     await runPool(
-        pending.map((item) => async () => {
-            mdMap.set(`${item.table}\u0000${item.key}`, await readBlobText(item.table, `${item.stamp}.md`));
+        mdWork.map((item) => async () => {
+            mdMap.set(mdKey(item.table, item.stamp), await readBlobText(item.table, `${item.stamp}.md`));
             done++;
             onProgress?.('index', done, total, '正在读取参数文件…');
         }),
@@ -216,10 +228,11 @@ export async function rebuildIndex(onProgress?: RebuildProgress): Promise<Rebuil
     const searchBuf = new Map<number, SearchIndexEntry>();
     const registerEntries: Array<{ hash: string; stamp: number; user: string; char: string }> = [];
     for (const { table, key, stamp } of pending) {
-        const md = mdMap.get(`${table}\u0000${key}`) ?? null;
-        // 补写搜索索引（幂等覆盖；让存量老图也能被关键词/lora/模型搜到）
+        const md = mdMap.get(mdKey(table, stamp)) ?? null;
+        // 新图的搜索索引顺手一起写入
         if (md) {
             searchBuf.set(stamp, buildSearchEntry(md));
+            result.searchAdded++;
         }
 
         if (indexed.has(stamp)) {
@@ -268,6 +281,15 @@ export async function rebuildIndex(onProgress?: RebuildProgress): Promise<Rebuil
         if (!dirOwner) {
             dirOwner = owner;
             dirOwnerCache.set(table, owner);
+        }
+    }
+
+    // 搜索索引缺条目的老图：只补搜索索引，不重复登记图库
+    for (const { table, stamp } of searchBackfill) {
+        const md = mdMap.get(mdKey(table, stamp)) ?? null;
+        if (md) {
+            searchBuf.set(stamp, buildSearchEntry(md));
+            result.searchAdded++;
         }
     }
 

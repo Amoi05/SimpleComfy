@@ -415,23 +415,10 @@ async function doRebuildIndex(onDone: () => void): Promise<void> {
         const r = await rebuildIndex((phase, done, total, label) => {
             updateRebuildProgress(mask, phase, done, total, label);
         });
-        const parts = [`新增 ${r.added} 张`];
-        if (r.alreadyIndexed) {
-            parts.push(`已在索引 ${r.alreadyIndexed} 张`);
-        }
-        if (r.skipped) {
-            parts.push(`跳过 ${r.skipped} 张`);
-        }
-        if (r.thumbsCreated) {
-            parts.push(`补缩略图 ${r.thumbsCreated} 张`);
-        }
-        if (r.thumbsDeleted) {
-            parts.push(`清理缩略图 ${r.thumbsDeleted} 张`);
-        }
-        if (r.mdDeleted) {
-            parts.push(`清理无图 md ${r.mdDeleted} 个`);
-        }
-        finish(`重建索引完成：${parts.join('，')}`, false);
+        finish(
+            `图库新增${r.added}张，搜索索引新增${r.searchAdded}张，缩略图新增${r.thumbsCreated}张，删除${r.thumbsDeleted}张，无图md删除${r.mdDeleted}张`,
+            false,
+        );
         onDone();
         void resyncSlots();
     } catch (err) {
@@ -597,12 +584,12 @@ function createRebuildProgress(): HTMLElement {
 function updateRebuildProgress(mask: HTMLElement, phase: RebuildPhase, done: number, total: number, label?: string): void {
     const fill = mask.querySelector<HTMLElement>(`[data-scu-fill="${phase}"]`);
     const text = mask.querySelector<HTMLElement>(`[data-scu-text="${phase}"]`);
-    const pct = total > 0 ? Math.round((done / total) * 100) : phase === 'thumb' ? 100 : 0;
+    const pct = total > 0 ? Math.round((done / total) * 100) : 100;
     if (fill) {
         fill.style.width = `${pct}%`;
     }
     if (text) {
-        text.textContent = total > 0 ? `已处理 ${done} / ${total} 张（${pct}%）` : '';
+        text.textContent = total > 0 ? `已处理 ${done} / ${total} 张（${pct}%）` : '无需处理';
     }
     if (label) {
         const stage = mask.querySelector<HTMLElement>('[data-scu-role="rebuild-stage"]');
@@ -621,6 +608,11 @@ function finishRebuildProgress(mask: HTMLElement, summary: string, isError: bool
     const stage = mask.querySelector<HTMLElement>('[data-scu-role="rebuild-stage"]');
     if (stage) {
         stage.textContent = isError ? '处理中断' : '全部完成';
+    }
+    if (!isError) {
+        mask.querySelectorAll<HTMLElement>('[data-scu-fill]').forEach((fill) => {
+            fill.style.width = '100%';
+        });
     }
     const result = mask.querySelector<HTMLElement>('[data-scu-role="rebuild-result"]');
     if (result) {

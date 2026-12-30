@@ -118,7 +118,7 @@
     - 工具栏右列最右是**收藏夹开关** `gallery-fav-mode`（手机端也有）：点一下切「只看收藏」视图（`favoritesOnly`，只显示收藏的图），再点退出；激活态金色高亮。`jumpToGallery`（从日志/大图跳过来）会关掉 `favoritesOnly` 避免看不到跳转结果。
   - **全屏删除**：见「图库删除」段。
   - **底部另有左右翻页大按钮**（`.scu-gallery-pager`）：复用 `gallery-prev/next` 委托，两个按钮平铺撑满一行；禁用态由 `updatePagerUi` 的通用选择器自动接管。
-  - **「重建索引」按钮**（`rebuild-index.ts` / `rebuildIndex()`，刷新按钮左边）：扫所有分组目录，把**尚未写进 gallery.json 的时间戳命名 webp** 补登记（连接失败后手动塞图用）。
+  - **「重建索引」按钮**（`rebuild-index.ts` / `rebuildIndex()`，刷新按钮左边）：扫所有分组目录，把**尚未写进 gallery.json 的时间戳命名 webp** 补登记（连接失败后手动塞图用）；只对未索引的图读 md，已在图库但搜索索引缺条目的老图才额外补读 md。
     - 只认 `<数字>.webp`（stamp = 文件名），png / 非数字命名（如 UUID）一律不动；图→webp/md/改名由外部流程负责，按钮只登记索引。
     - prompt 取同名 md 正文（`parseMdPrompt`），缺则用 `'1girl,solo'` 的哈希兜底；user/char 取 md frontmatter，缺则从同目录已索引图反推，仍缺跳过。
     - 对账：gallery 里磁盘已不存在的图归档到 history；清理无 png/webp 对应的残留 md；缩略图缺补建、孤儿删除。
