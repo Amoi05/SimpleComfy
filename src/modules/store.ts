@@ -617,6 +617,11 @@ export async function removeImageRecord(stamp: number, ext: string): Promise<voi
     await deleteThumbBlob(stamp);
     await deleteSearchEntry(stamp);
     await archiveStamp(stamp);
+    document.dispatchEvent(
+        new CustomEvent<GalleryChangedDetail>(GALLERY_CHANGED_EVENT, {
+            detail: { type: 'remove', stamp },
+        }),
+    );
 }
 
 /** 保存参数 md（与图片同属 user×char 分组表）。 */
@@ -947,6 +952,11 @@ export async function scanImages(): Promise<Map<number, string>> {
     return out;
 }
 
+/** 记录某个 stamp 所在的分组表（供外部扫描时补缓存，避免后续重复反查）。 */
+export function cacheStampTable(stamp: number, table: string): void {
+    stampTableCache.set(stamp, table);
+}
+
 /**
  * 列出所有「分组表」（即按 user×char 分表的目录名），跳过固定表。
  * 供重建索引扫描已存在但未入索引的图用。
@@ -1060,6 +1070,14 @@ const FAVORITES_KEY = 'favorites';
 
 /** 收藏变化事件名（document 上广播，三处 UI 各自监听同步）。 */
 export const FAVORITES_CHANGED_EVENT = 'scu-favorites-changed';
+
+/** 图库增删事件名（document 上广播，图库缓存据此增量更新）。 */
+export const GALLERY_CHANGED_EVENT = 'scu-gallery-changed';
+
+/** 图库变化事件 detail：单张新增 / 删除。 */
+export type GalleryChangedDetail =
+    | { type: 'add'; stamp: number; user: string; char: string; ext: string }
+    | { type: 'remove'; stamp: number };
 
 /** 读取收藏夹（stamp 数组）；没有或异常返回空数组。 */
 export async function loadFavorites(): Promise<number[]> {
@@ -1352,6 +1370,72 @@ export async function registerImage(hash: string, stamp: number, user: string, c
     // 落盘后把这个 stamp 的记忆补进反查表，后续读图/删图不用再扫表
     stampIndexLoaded = true;
     stampTableCache.set(stamp, groupKey(user, char));
+    document.dispatchEvent(
+        new CustomEvent<GalleryChangedDetail>(GALLERY_CHANGED_EVENT, {
+            detail: { type: 'add', stamp, user, char, ext: 'webp' },
+        }),
+    );
+}
+
+/** 批量记录多张新图：一次读改写分组映射，避免逐张整表读写。不广播逐个事件（调用方重扫兜底）。 */
+export async function registerImages(entries: Array<{ hash: string; stamp: number; user: string; char: string }>): Promise<void> {
+    if (!entries.length) {
+        return;
+    }
+    const map = await loadGalleryMap();
+    for (const { hash, stamp, user, char } of entries) {
+        const prev = map[hash];
+        const versions = prev ? [...prev.versions.filter((v) => v !== stamp), stamp].sort((a, b) => a - b) : [stamp];
+        map[hash] = { versions, current: versions.length - 1, user, char };
+    }
+    await saveGalleryMap(map);
+    stampIndexLoaded = true;
+    for (const { stamp, user, char } of entries) {
+        stampTableCache.set(stamp, groupKey(user, char));
+    }
+}
+
+/** 批量把多个 stamp 移到 history：一次读改写 gallery 与 history。 */
+export async function archiveStamps(stamps: number[]): Promise<void> {
+    if (!stamps.length) {
+        return;
+    }
+    const map = await loadGalleryMap();
+    const history = await loadHistory();
+    const owners: Array<{ stamp: number; owner: { user: string; char: string } | null }> = [];
+    let hasOwner = false;
+    for (const stamp of stamps) {
+        let owner: { user: string; char: string } | null = null;
+        for (const [hash, group] of Object.entries(map)) {
+            if (!group?.versions?.includes(stamp)) {
+                continue;
+            }
+            owner = { user: group.user ?? '', char: group.char ?? '' };
+            const versions = group.versions.filter((v) => v !== stamp);
+            if (versions.length) {
+                const current = Math.min(group.current, versions.length - 1);
+                map[hash] = { ...group, versions, current };
+            } else {
+                delete map[hash];
+            }
+        }
+        if (owner) {
+            history[String(stamp)] = owner;
+            hasOwner = true;
+        }
+        owners.push({ stamp, owner });
+    }
+    if (hasOwner) {
+        await saveGalleryMap(map);
+        await saveHistory(history);
+    }
+    for (const { stamp, owner } of owners) {
+        if (!owner) {
+            continue;
+        }
+        const table = stampTableCache.get(stamp) ?? groupKey(owner.user, owner.char);
+        await deleteOrphanMetaMdInTable(table, stamp);
+    }
 }
 
 /** 在当前分组记录的版本里前后移动下标（首尾循环）。返回是否移动成功。 */

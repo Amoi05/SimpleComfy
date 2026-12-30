@@ -25,6 +25,7 @@ yarn-error.log*
 # 本地知识库 / 私有文档，不上传
 /docs
 /.clinerules
+/.codebuddy
 
 # 编辑器本地配置
 /.vscode

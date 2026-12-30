@@ -12,8 +12,9 @@
  */
 
 import {
-    archiveStamp,
+    archiveStamps,
     buildSearchEntry,
+    cacheStampTable,
     deleteBlobKey,
     deleteThumbBlob,
     listGroupTables,
@@ -26,10 +27,9 @@ import {
     parseMdPrompt,
     promptHash,
     readBlobText,
-    registerImage,
+    registerImages,
     saveSearchIndexMap,
     saveThumbBlob,
-    scanImages,
     type SearchIndexEntry,
 } from './store';
 
@@ -40,6 +40,30 @@ import {
  */
 export function fallbackHash(stamp: number): string {
     return promptHash(`__scu_fallback__${stamp}`);
+}
+
+/** 重建索引的并发上限（读 md / 生成缩略图这类 IO 较重的任务并发跑）。 */
+const LOAD_CONCURRENCY = 8;
+
+/** 并发池：按 limit 并发执行一批异步任务，全部结束后 resolve（单任务出错只记日志）。 */
+async function runPool(tasks: (() => Promise<void>)[], limit: number): Promise<void> {
+    let cursor = 0;
+    const runners: Promise<void>[] = [];
+    const worker = async (): Promise<void> => {
+        while (cursor < tasks.length) {
+            const task = tasks[cursor++];
+            try {
+                await task();
+            } catch (err) {
+                console.warn('[scu] 重建索引任务出错:', err);
+            }
+        }
+    };
+    const n = Math.min(limit, tasks.length);
+    for (let i = 0; i < n; i++) {
+        runners.push(worker());
+    }
+    await Promise.all(runners);
 }
 
 /** 从 md frontmatter 里取 user / char；读不到返回 null。 */
@@ -120,9 +144,10 @@ export async function rebuildIndex(onProgress?: RebuildProgress): Promise<Rebuil
 
     const tables = await listGroupTables();
 
-    // 第一遍：只读 key，收集待处理项并算出总数，供进度条用。
+    // 第一遍：只读 key，收集待处理项、孤儿 md，并顺带记录现存图（替代后续 scanImages 全量扫）。
     const pending: Array<{ table: string; key: string; stamp: number }> = [];
     const orphanMds: Array<{ table: string; key: string }> = [];
+    const images = new Map<number, string>();
     for (const table of tables) {
         let keys: string[];
         try {
@@ -138,8 +163,14 @@ export async function rebuildIndex(onProgress?: RebuildProgress): Promise<Rebuil
             if (img) {
                 const stamp = Number(img[1]);
                 imageStamps.add(stamp);
-                if (/\.webp$/i.test(key)) {
+                cacheStampTable(stamp, table);
+                const isWebp = /\.webp$/i.test(key);
+                if (isWebp) {
                     pending.push({ table, key, stamp });
+                }
+                const prevExt = images.get(stamp);
+                if (isWebp || !prevExt) {
+                    images.set(stamp, isWebp ? 'webp' : 'png');
                 }
                 continue;
             }
@@ -166,15 +197,24 @@ export async function rebuildIndex(onProgress?: RebuildProgress): Promise<Rebuil
     let done = 0;
     onProgress?.('index', done, total);
 
-    // 第二遍：逐张注册（已在索引的直接计数，进度照走）
+    // 第二遍前先把所有 md 并发读完（无论是否已入索引都读，老图补搜索索引）
+    const mdMap = new Map<string, string | null>();
+    await runPool(
+        pending.map((item) => async () => {
+            mdMap.set(`${item.table}\u0000${item.key}`, await readBlobText(item.table, `${item.stamp}.md`));
+        }),
+        LOAD_CONCURRENCY,
+    );
+
+    // 第二遍：逐张判定归属，登记项先攒起来，最后一次性批量写入（避免逐张读改写整表）
     const dirOwnerCache = new Map<string, { user: string; char: string } | null>();
     // 搜索索引先攒在内存里，全部处理完一次性写回 kv（避免逐张读改写整表）
     const searchBuf = new Map<number, SearchIndexEntry>();
+    const registerEntries: Array<{ hash: string; stamp: number; user: string; char: string }> = [];
     for (const { table, key, stamp } of pending) {
         done++;
 
-        // 读同名 md：无论是否已入索引都读（老图之前没写过搜索索引，重建时补上）
-        const md = await readBlobText(table, `${stamp}.md`);
+        const md = mdMap.get(`${table}\u0000${key}`) ?? null;
         // 补写搜索索引（幂等覆盖；让存量老图也能被关键词/lora/模型搜到）
         if (md) {
             searchBuf.set(stamp, buildSearchEntry(md));
@@ -221,21 +261,26 @@ export async function rebuildIndex(onProgress?: RebuildProgress): Promise<Rebuil
             continue;
         }
 
-        try {
-            // md 没正文提示词时用 stamp 唯一化，避免所有无提示词的图挤进同一分组
-            const hash = prompt ? promptHash(prompt) : fallbackHash(stamp);
-            await registerImage(hash, stamp, owner.user, owner.char);
-            indexed.set(stamp, owner);
-            if (!dirOwner) {
-                dirOwner = owner;
-                dirOwnerCache.set(table, owner);
-            }
-            result.added++;
-        } catch (err) {
-            console.warn('[scu] 重建索引：登记失败:', table, key, err);
-            result.skipped++;
+        // md 没正文提示词时用 stamp 唯一化，避免所有无提示词的图挤进同一分组
+        const hash = prompt ? promptHash(prompt) : fallbackHash(stamp);
+        registerEntries.push({ hash, stamp, user: owner.user, char: owner.char });
+        indexed.set(stamp, owner);
+        if (!dirOwner) {
+            dirOwner = owner;
+            dirOwnerCache.set(table, owner);
         }
         onProgress?.('index', done, total);
+    }
+
+    // 一次性批量登记（一次读改写 gallery.json，避免逐张写放大）
+    if (registerEntries.length) {
+        try {
+            await registerImages(registerEntries);
+            result.added += registerEntries.length;
+        } catch (err) {
+            console.warn('[scu] 重建索引：批量登记失败:', err);
+            result.skipped += registerEntries.length;
+        }
     }
 
     // 把本次扫描到的索引条目合并进现有整表，最后一次性写回 kv（同时刷新内存缓存）
@@ -248,16 +293,24 @@ export async function rebuildIndex(onProgress?: RebuildProgress): Promise<Rebuil
     }
 
     // 缩略图对账（重建索引阶段完成后才开始）：大图缺缩略图 → 补建；缩略图无对应大图 → 删除。
-    const images = await scanImages();
+    // 现存图 images 已由第一遍扫描顺带记录，不再重复全量扫描。
 
-    // gallery 对账（旧数据迁移）：gallery 里有登记、但磁盘上已不存在的图 → 归档到 history。
+    // gallery 对账（旧数据迁移）：gallery 里有登记、但磁盘上已不存在的图 → 批量归档到 history。
     // 保持 gallery 只存现存图，日志仍能通过 history 统计到这些已删记录。
     const galleryMap = await loadGalleryMap();
+    const archiveList: number[] = [];
     for (const group of Object.values(galleryMap)) {
         for (const stamp of group.versions ?? []) {
             if (typeof stamp === 'number' && !images.has(stamp)) {
-                await archiveStamp(stamp);
+                archiveList.push(stamp);
             }
+        }
+    }
+    if (archiveList.length) {
+        try {
+            await archiveStamps(archiveList);
+        } catch (err) {
+            console.warn('[scu] 重建索引：批量归档失败:', err);
         }
     }
 
@@ -285,20 +338,23 @@ export async function rebuildIndex(onProgress?: RebuildProgress): Promise<Rebuil
     let thumbDone = 0;
     onProgress?.('thumb', thumbDone, thumbTotal);
 
-    for (const { stamp, ext } of missingThumbs) {
-        thumbDone++;
-        try {
-            const orig = await loadImageBlob(stamp, ext);
-            const thumb = await makeThumbnail(orig);
-            if (thumb) {
-                await saveThumbBlob(stamp, thumb);
-                result.thumbsCreated++;
+    await runPool(
+        missingThumbs.map(({ stamp, ext }) => async () => {
+            try {
+                const orig = await loadImageBlob(stamp, ext);
+                const thumb = await makeThumbnail(orig);
+                if (thumb) {
+                    await saveThumbBlob(stamp, thumb);
+                    result.thumbsCreated++;
+                }
+            } catch (err) {
+                console.warn('[scu] 重建索引：补缩略图失败:', stamp, err);
             }
-        } catch (err) {
-            console.warn('[scu] 重建索引：补缩略图失败:', stamp, err);
-        }
-        onProgress?.('thumb', thumbDone, thumbTotal);
-    }
+            thumbDone++;
+            onProgress?.('thumb', thumbDone, thumbTotal);
+        }),
+        4,
+    );
     for (const stamp of orphanThumbs) {
         thumbDone++;
         try {

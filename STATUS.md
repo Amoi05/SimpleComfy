@@ -122,6 +122,7 @@
     - 只认 `<数字>.webp`（stamp = 文件名），png / 非数字命名（如 UUID）一律不动；图→webp/md/改名由外部流程负责，按钮只登记索引。
     - prompt 取同名 md 正文（`parseMdPrompt`），缺则用 `'1girl,solo'` 的哈希兜底；user/char 取 md frontmatter，缺则从同目录已索引图反推，仍缺跳过。
     - 对账：gallery 里磁盘已不存在的图归档到 history；清理无 png/webp 对应的残留 md；缩略图缺补建、孤儿删除。
+    - **性能**：批量写 gallery / history（一次读改写整表，不再逐张写放大）+ 读 md、补缩略图并发；扫描目录时顺带记录现存图，不再重复全扫。
   - **「清理PNG备份」按钮**（`gallery-ui.ts` 的 `openPngCleanDialog` + `store.ts` 的 `scanPngBackups/measurePngBackups/deletePngBackups`）：在「重建索引」和「删除前确认」之间。点开先统计原始 png 数量与占用（逐个 `getBlob` 读 `.size`，TT 无 stat 接口），再提供范围按钮【一周前】【一个月前】【全部】【取消】。判断新旧直接用 stamp（毫秒时间戳），只删 `.png`（webp / md 不动）。
 
 ### 落盘（实测确认）
@@ -142,7 +143,7 @@ simplecomfy/
 - **图片与 md 按「user×char」分表（物理子目录）**：table 名 = `groupKey(user, char)`（djb2 哈希），同名 user×char 天然落同一目录。table/key 只允许 `[A-Za-z0-9_.-]`（不能带 `/`、中文、空格），所以用哈希而非可读名。可读的 user/char 仍存在 gallery.json 与 md 里。
 - **旧数据迁移走脚本（手动）**：`migrate_legacy.py`（放插件根目录，用户自己跑）。读 `kv/index/gallery.json` 的 user/char，把旧 `images/`+`meta/` 平铺图**复制**到 `blobs/<groupKey>/` 分组目录（旧文件不删，占双份空间作保底）；md 缺 user/char 时顺带补两行。哈希与插件 `groupKey` 完全一致（Python 复现了 JS 的 ToInt32）。插件**不再自动迁移**。
 - **存 png 备份开关**（`settings.saveOriginal`）：始终存 webp 供加载；开启时额外存原始 png（ComfyUI 原图，带完整元数据）作手动翻找用。删除时 webp/png 一起清。
-- `scanImages` 扫**所有非固定表**（跳过 thumbs/lorathumbs/index/main/images/meta），同一 stamp 同时有 png+webp 时优先 webp。定位某张图所属目录靠内存缓存 `stampTableCache`（registerImage 写入 + ensureStampIndex 从 gallery.json 重建；miss 时扫表兜底），**读图/删图签名不变**。现在只有重建索引用 `scanImages`。
+- `scanImages` 扫**所有非固定表**（跳过 thumbs/lorathumbs/index/main/images/meta），同一 stamp 同时有 png+webp 时优先 webp。定位某张图所属目录靠内存缓存 `stampTableCache`（registerImage 写入 + ensureStampIndex 从 gallery.json 重建；miss 时扫表兜底），**读图/删图签名不变**。重建索引改为扫描目录时顺带记录现存图，不再单独调用 `scanImages`。
 - **gallery 是唯一权威索引**：图库 / 日志 / 正文槽位都只读 gallery（不再扫盘）；gallery 只存现存图。已不存在的图（删除 / 磁盘缺失 / 读图失败自愈）由 `archiveStamp` 从 gallery 移到 `history`，日志统计 = gallery + history 并集。读图缺 webp 时先读 png 转 webp 补存，兜底也失败则归档；归档与重建索引都会清掉无 png/webp 对应的残留 md。ext 全程按 webp 处理。
 
 - **gallery的promptHash是对应正文定位的原始prompt，而不是实际生图prompt！**
@@ -164,7 +165,7 @@ simplecomfy/
 
 ## 设置面板结构（tab 分页）
 - `panel-render.ts`：标签栏 + 分页渲染（工作流 / 图库 / 排队 / 日志 / 连接设置）。无顶部标题栏，关闭按钮在标签栏最右侧。
-- `gallery-ui.ts`：图库直接嵌在面板里显示（`mountGallery`/`unmountGallery`/`refreshGallery`），离开该页时释放 objectURL。
+- `gallery-ui.ts`：图库直接嵌在面板里显示（`mountGallery`/`unmountGallery`/`refreshGallery`）。**数据与缩略图缓存常驻**：离开图库页不再清空 objectURL 缓存，切回来直接用缓存渲染（仅首次或手动刷新才重扫）。增删靠 `GALLERY_CHANGED_EVENT`（`registerImage`/`removeImageRecord` 广播）增量维护展示集合与缩略图缓存，已挂载则只重渲染当前页——正文增删图无需刷新图库即可反映。
   - **筛选**：放大镜按钮是折叠开关，展开一行筛选栏（user / char / 日期 三个下拉 + 清除）。筛选只影响展示集合，`allItems` 保留全量；翻页/大图左右切换都基于筛选后的集合。已选 user 时 char 下拉只列该 user 出现过的 char（反之亦然）；日期下拉列所有有图的日期（新→旧），可与 user/char 组合。
   - 组合下拉的选项用 `data-user`/`data-char` 存值（不要往 option value 里塞分隔符，HTML 属性会吃掉控制字符）。
 - `queue-ui.ts`：任务列表。取消排队中 / 取消全部（`POST /interrupt` 打断正在跑的）/ 单条取消 / 清除已结束。

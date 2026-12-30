@@ -14,6 +14,7 @@ import { rebuildIndex, type RebuildPhase } from './rebuild-index';
 import {
     deletePngBackups,
     ensureFavoritesLoaded,
+    GALLERY_CHANGED_EVENT,
     isFavorite,
     listThumbKeys,
     loadImageBlob,
@@ -28,6 +29,7 @@ import {
     saveThumbBlob,
     toggleFavorite,
     FAVORITES_CHANGED_EVENT,
+    type GalleryChangedDetail,
     type SearchIndexEntry,
 } from './store';
 
@@ -42,6 +44,9 @@ interface GalleryItem {
 
 /** 目录里实际存在的图（全量，未筛选）。 */
 let allItems: GalleryItem[] = [];
+
+/** 图库数据是否已加载过（加载后不再每次进页重扫，靠增删事件增量同步）。 */
+let dataLoaded = false;
 
 /** 当前筛选后的展示集合（图库内嵌页用）。 */
 let items: GalleryItem[] = [];
@@ -606,7 +611,7 @@ function clearThumbCache(): void {
 }
 
 /** 删除图库里的一张图，并通知正文槽位刷新。confirm=false 时不弹窗直接删。 */
-async function deleteItem(it: GalleryItem, onDone: () => void, confirm = true): Promise<void> {
+async function deleteItem(it: GalleryItem, confirm = true): Promise<void> {
     if (isFavorite(it.stamp)) {
         toast('这张图已收藏，取消收藏后才能删除', true);
         return;
@@ -619,7 +624,6 @@ async function deleteItem(it: GalleryItem, onDone: () => void, confirm = true): 
     }
     try {
         await removeImageRecord(it.stamp, it.ext);
-        onDone();
         void resyncSlots();
     } catch (err) {
         console.error('[scu] 删除图片失败:', err);
@@ -650,7 +654,6 @@ function openViewer(index: number): void {
         })),
         onDelete: async (stamp, ext) => {
             await removeImageRecord(stamp, ext);
-            refreshCurrentGrid();
             void resyncSlots();
         },
     });
@@ -774,6 +777,7 @@ async function loadItems(): Promise<void> {
         console.warn('[scu] 读取缩略图索引失败:', err);
         presentThumbs = new Set<number>();
     }
+    dataLoaded = true;
 }
 
 /**
@@ -935,11 +939,6 @@ function updatePagerUi(scope: ParentNode): void {
 
 let currentRefresh: (() => void) | null = null;
 
-/** 删除后重新渲染当前显示的图库网格（内嵌页或独立面板）。 */
-function refreshCurrentGrid(): void {
-    currentRefresh?.();
-}
-
 /** 同步两个互斥面板（设置 / 搜索）的显示与按钮高亮。 */
 function syncToolbarPanels(root: HTMLElement): void {
     const set = (sel: string, open: boolean): void => {
@@ -988,7 +987,7 @@ function bindGalleryActions(
             if (!it) {
                 return;
             }
-            void deleteItem(it, () => refreshCurrentGrid(), getSettings().confirmDelete);
+            void deleteItem(it, getSettings().confirmDelete);
             return;
         }
         if (action === 'gallery-download') {
@@ -1534,6 +1533,41 @@ function onGalleryFavoritesChanged(): void {
 }
 document.addEventListener(FAVORITES_CHANGED_EVENT, onGalleryFavoritesChanged);
 
+/**
+ * 图库增删时增量维护常驻缓存（allItems / 缩略图缓存），已挂载则重渲染当前页。
+ * 数据未加载过时直接跳过：首次进图库会全量扫一次，届时自然包含最新内容。
+ */
+function onGalleryChanged(e: Event): void {
+    if (!dataLoaded) {
+        return;
+    }
+    const detail = (e as CustomEvent<GalleryChangedDetail>).detail;
+    if (!detail) {
+        return;
+    }
+    if (detail.type === 'add') {
+        if (!allItems.some((it) => it.stamp === detail.stamp)) {
+            allItems.push({
+                stamp: detail.stamp,
+                ext: detail.ext,
+                prompt: '',
+                user: detail.user,
+                char: detail.char,
+            });
+            allItems.sort((a, b) => b.stamp - a.stamp);
+            presentThumbs.add(detail.stamp);
+        }
+    } else if (detail.type === 'remove') {
+        allItems = allItems.filter((it) => it.stamp !== detail.stamp);
+        thumbUrlCache.delete(detail.stamp);
+        presentThumbs.delete(detail.stamp);
+        thumbTasks.delete(detail.stamp);
+    }
+    applyFilter();
+    favSyncRefresh?.();
+}
+document.addEventListener(GALLERY_CHANGED_EVENT, onGalleryChanged);
+
 /** 把图库挂到设置面板的容器里（不创建独立面板，含工具栏）。 */
 export function mountGallery(container: HTMLElement): void {
     // 幂等：面板刷新可能反复调用 mountGallery。同一个容器已经挂好就别重建——
@@ -1546,8 +1580,8 @@ export function mountGallery(container: HTMLElement): void {
     const grid = container.querySelector('[data-scu-role="gallery-inline-grid"]') as HTMLElement;
     applyGridStyle(container);
     const run = (force: boolean): void => {
-        // 筛选依赖 allItems，没扫过盘先扫一次（force=false 时首次也是空）
-        if (!force && !allItems.length) {
+        // 首次还没有数据：哪怕传 false 也先全量扫一次
+        if (!force && !dataLoaded) {
             force = true;
         }
         void renderGrid(grid, force)
@@ -1602,16 +1636,15 @@ export function mountGallery(container: HTMLElement): void {
         boundGalleryRoot = container;
         bindGalleryActions(container, refreshPage, refreshAll, rerenderFilterBar);
     }
-    // 每次重新挂载都重扫一次，保证新生成的图能出来
-    refreshAll();
+    // 数据缓存常驻：首次挂载扫一次，之后切回来直接用缓存（增删靠事件同步）
+    run(false);
 }
 
-/** 离开图库页：释放 objectURL，避免内存泄漏。 */
+/** 离开图库页：只解绑 DOM 挂载状态，数据与缩略图缓存常驻（切回来不重扫）。 */
 export function unmountGallery(): void {
     if (!inlineGrid) {
         return;
     }
-    clearThumbCache();
     inlineGrid = null;
     currentRefresh = null;
     favSyncRefresh = null;
